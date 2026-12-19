@@ -1,0 +1,37 @@
+
+# Dependencies (all microservices)
+**/node_modules/
+
+# Environment variables (all microservices)
+**/.env
+**/.env.*
+!**/.env.example
+
+# Logs
+**/*.log
+npm-debug.log*
+
+# Build files
+**/dist/
+**/build/
+
+# Cache and coverage
+**/.cache/
+**/coverage/
+
+# Runtime files
+*.pid
+*.seed
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+
+# Temporary files
+**/tmp/
+**/temp/

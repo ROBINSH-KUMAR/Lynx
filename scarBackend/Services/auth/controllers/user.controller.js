@@ -2,7 +2,14 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
 import ApiResponse from "../utils/apiResponse.js";
 import { User } from "../models/user.model.js";
+import jwt from "jsonwebtoken";
 import redisClient from "../../../Shared/redis/redis.js";
+const options = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+};
+
 const generateAccessAndRefreshToken = async (userId, sessionId) => {
   try {
     const user = await User.findById(userId);
@@ -12,7 +19,7 @@ const generateAccessAndRefreshToken = async (userId, sessionId) => {
     }
 
     const accessToken = user.generateAccessToken(sessionId);
-    const refreshToken = user.generateRefreshToken();
+    const refreshToken = user.generateRefreshToken(sessionId);
 
     user.refreshToken = refreshToken;
 
@@ -52,19 +59,14 @@ export const googleAuthCallback = asyncHandler(async (req, res) => {
     "EX",
     7 * 24 * 60 * 60,
   );
-  const cookieOptions = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-  };
 
   return res
     .cookie("accessToken", accessToken, {
-      ...cookieOptions,
-      maxAge: 15 * 60 * 1000,
+      ...options,
+      maxAge: 24 * 60 * 60 * 1000,
     })
     .cookie("refreshToken", refreshToken, {
-      ...cookieOptions,
+      ...options,
       maxAge: 7 * 24 * 60 * 60 * 1000,
     })
     .redirect(`${process.env.CLIENT_URL}/`);
@@ -89,15 +91,9 @@ export const logoutUser = asyncHandler(async (req, res) => {
     await redisClient.del(`session:${sessionId}`);
   }
 
-  const cookieOptions = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-  };
-
   return res
-    .clearCookie("accessToken", cookieOptions)
-    .clearCookie("refreshToken", cookieOptions)
+    .clearCookie("accessToken", options)
+    .clearCookie("refreshToken", options)
     .status(200)
     .json(new ApiResponse(200, {}, "User logged out successfully"));
 });
@@ -111,6 +107,9 @@ export const getCurrentUser = asyncHandler(async (req, res) => {
 export const refreshAccessToken = asyncHandler(async (req, res) => {
   const incomingRefreshToken = req.cookies?.refreshToken;
 
+  console.log("Cookies received:", Object.keys(req.cookies || {}));
+  console.log("Refresh token exists:", !!incomingRefreshToken);
+
   if (!incomingRefreshToken) {
     throw new ApiError(401, "Refresh token is missing");
   }
@@ -122,7 +121,10 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
       incomingRefreshToken,
       process.env.REFRESH_TOKEN_SECRET,
     );
-  } catch {
+
+    console.log("JWT verified successfully");
+  } catch (error) {
+    console.log("JWT error:", error.name, error.message);
     throw new ApiError(401, "Invalid or expired refresh token");
   }
 
@@ -130,7 +132,6 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Invalid refresh token");
   }
 
-  // 1. Check whether this session still exists
   const sessionData = await redisClient.get(`session:${decodedToken.sid}`);
 
   if (!sessionData) {
@@ -138,36 +139,35 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
   }
 
   const session = JSON.parse(sessionData);
+  console.log("Redis session:", session);
 
-  // 2. Verify session belongs to this user
-  if (session.userId !== String(decodedToken._id)) {
+  if (String(session._id) !== String(decodedToken._id)) {
     throw new ApiError(401, "Invalid user session");
   }
 
-  // 3. Find user in MongoDB
   const user = await User.findById(decodedToken._id);
 
   if (!user) {
     throw new ApiError(401, "User not found");
   }
 
-  // 4. Verify refresh token matches the stored token
   if (user.refreshToken !== incomingRefreshToken) {
+    console.log("Stored refresh token does not match");
     throw new ApiError(401, "Refresh token does not match");
   }
 
-  // 5. Generate new tokens using the SAME session ID
   const { accessToken, refreshToken } = await generateAccessAndRefreshToken(
     user._id,
     decodedToken.sid,
   );
 
-  // 6. Send new cookies
+  console.log("New tokens generated successfully");
+
   return res
     .status(200)
     .cookie("accessToken", accessToken, {
       ...options,
-      maxAge: 15 * 60 * 1000,
+      maxAge: 24 * 60 * 60 * 1000,
     })
     .cookie("refreshToken", refreshToken, {
       ...options,

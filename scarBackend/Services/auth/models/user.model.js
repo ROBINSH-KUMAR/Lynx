@@ -63,10 +63,11 @@ userSchema.methods.generateAccessToken = function (sessionId) {
 };
 
 // Generate Refresh Token
-userSchema.methods.generateRefreshToken = function () {
+userSchema.methods.generateRefreshToken = function (sessionId) {
   return jwt.sign(
     {
       _id: this._id,
+      sid: sessionId,
     },
     process.env.REFRESH_TOKEN_SECRET,
     {

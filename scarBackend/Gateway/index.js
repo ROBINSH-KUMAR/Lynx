@@ -20,23 +20,36 @@ app.use(
 
 app.use(express.json());
 app.use(cookieParser());
-const publicRoutes = ["/google", "/google/callback", "/refresh-token"];
+
+
+const publicRoutes = [
+  "/google",
+  "/google/callback",
+  "/refresh-token",
+];
 
 app.use(
   "/api/v1/auth",
   (req, res, next) => {
-    if (publicRoutes.includes(req.path)) {
+    const path = req.path.replace(/\/+$/, "") || "/";
+
+    console.log("Auth Gateway Path:", path);
+
+    if (publicRoutes.includes(path)) {
+      console.log("Public auth route: bypassing JWT");
       return next();
     }
 
+    console.log("Protected auth route: verifying JWT");
     return verifyJWT(req, res, next);
   },
   proxy(process.env.AUTH_SERVICE_URL, {
     proxyReqPathResolver: (req) => {
       return `/api/v1/auth${req.url}`;
     },
-  }),
+  })
 );
+
 
 app.get("/", (req, res) => {
   res.send("Gateway is running");

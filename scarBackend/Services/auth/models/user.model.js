@@ -47,13 +47,13 @@ const userSchema = new mongoose.Schema(
 );
 
 // Generate Access Token
-userSchema.methods.generateAccessToken = function () {
+userSchema.methods.generateAccessToken = function (sessionId) {
   return jwt.sign(
     {
       _id: this._id,
       email: this.email,
-      userName: this.userName,
-      fullName: this.fullName,
+      
+      sid: sessionId,
     },
     process.env.ACCESS_TOKEN_SECRET,
     {

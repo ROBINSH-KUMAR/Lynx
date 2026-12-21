@@ -6,8 +6,9 @@ import {
   googleAuthCallback,
   logoutUser,
   getCurrentUser,
+  refreshAccessToken
 } from "../controllers/user.controller.js";
-
+import { getGatewayUser } from "../middleware/getGatewayUser.js";
 import { verifyJWT } from "../middleware/authentication.middlewares.js";
 
 const router = Router();
@@ -32,9 +33,10 @@ router.get(
 );
 
 // Get authenticated user
-router.get("/me", verifyJWT, getCurrentUser);
+router.get("/me",getGatewayUser, getCurrentUser);
 
 // Logout
-router.post("/logout", logoutUser);
+router.post("/logout",getGatewayUser, logoutUser);
 
+router.post("/refresh-token",refreshAccessToken)
 export default router;

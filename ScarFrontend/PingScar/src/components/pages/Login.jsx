@@ -1,9 +1,9 @@
-
+import { googleLogin } from "../../service/auth.service";
 import { Sparkles } from "lucide-react";
 
 function Login() {
   const handleGoogleLogin = () => {
-    window.location.href = `${import.meta.env.VITE_API_URL}/auth/google`;
+   googleLogin();
   };
 
   return (

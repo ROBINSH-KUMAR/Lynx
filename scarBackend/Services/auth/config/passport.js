@@ -3,6 +3,9 @@ import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { User } from "../models/user.model.js";
 import crypto from "node:crypto";
 
+const getHighQualityAvatar = (profile) => {
+  return profile.photos?.[0]?.value?.replace(/=s\d+-c$/, "=s256-c") || null;
+};
 
 passport.use(
   new GoogleStrategy(
@@ -28,6 +31,11 @@ passport.use(
         });
 
         if (user) {
+          if (profile.photos?.[0]?.value) {
+            user.avatar = getHighQualityAvatar(profile);
+            await user.save();
+          }
+
           return done(null, user);
         }
 
@@ -40,7 +48,7 @@ passport.use(
           user.isEmailVerified = true;
 
           if (!user.avatar) {
-            user.avatar = profile.photos?.[0]?.value || null;
+            user.avatar = getHighQualityAvatar(profile);
           }
 
           await user.save();
@@ -63,7 +71,7 @@ passport.use(
           fullName: profile.displayName || "Google User",
           email,
           userName,
-          avatar: profile.photos?.[0]?.value || null,
+          avatar: getHighQualityAvatar(profile),
           isEmailVerified: true,
         });
 

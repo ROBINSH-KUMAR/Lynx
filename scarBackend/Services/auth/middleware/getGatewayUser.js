@@ -1,6 +1,12 @@
 export const getGatewayUser = (req, res, next) => {
+  const userId = req.headers["x-user-id"];
+
+  if (!userId) {
+    return next(new ApiError(401, "Unauthorized request"));
+  }
+
   req.user = {
-    _id: req.headers["x-user-id"],
+    _id: userId,
     email: req.headers["x-user-email"],
     userName: req.headers["x-user-name"],
     fullName: req.headers["x-user-fullname"],

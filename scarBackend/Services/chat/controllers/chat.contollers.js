@@ -27,9 +27,9 @@ export const createConversation = asyncHandler(async (req, res) => {
 
       conversations.unshift(conversation.toObject());
 
-      await redisClient.setEx(
+      await redisClient.setex(
         cacheKey,
-        3600,
+        30,
         JSON.stringify(conversations),
       );
     }
@@ -45,49 +45,44 @@ export const createConversation = asyncHandler(async (req, res) => {
     ),
   );
 });
-
 export const getConversation = asyncHandler(async (req, res) => {
   const userId = req.headers["x-user-id"];
 
   if (!userId) {
     throw new ApiError(401, "Unauthorized request");
   }
+
   const cacheKey = `conversations:${userId}`;
 
-  // 1. Check Redis
+  // Check Redis
   const cachedConversations = await redisClient.get(cacheKey);
 
   if (cachedConversations) {
-    console.log("Fetching conversations from Redis");
-    return res
-      .status(200)
-      .json(
-        new ApiResponse(
-          200,
-          JSON.parse(cachedConversations),
-          "Conversations fetched successfully",
-        ),
-      );
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        JSON.parse(cachedConversations),
+        "Conversations fetched successfully",
+      ),
+    );
   }
 
+  // Fetch MongoDB
   const conversations = await Conversations.find({ userId }).sort({
     updatedAt: -1,
   });
 
-  if (conversations.length === 0) {
-    throw new ApiError(404, "No conversations found");
-  }
+  // Cache for 5 minutes
+  await redisClient.setex(cacheKey, 30, JSON.stringify(conversations));
 
-  // 3. Store in Redis (TTL: 5 minutes)
-  await redisClient.setEx(cacheKey, 3600, JSON.stringify(conversations));
-
-  return res
-    .status(200)
-    .json(
-      new ApiResponse(200, conversations, "Conversations fetched successfully"),
-    );
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      conversations,
+      "Conversations fetched successfully",
+    ),
+  );
 });
-
 export const saveMessage = asyncHandler(async (req, res) => {
   const validation = messageSchema.safeParse(req.body);
 
@@ -107,7 +102,7 @@ const { conversationId, role, content } = validation.data;
 
   if (exists) {
     await redisClient.rPush(cacheKey, JSON.stringify(message));
-    await redisClient.expire(cacheKey, 3600);
+    await redisClient.expire(cacheKey, 30);
   }
 
   return res
@@ -176,7 +171,7 @@ export const getMessages = asyncHandler(async (req, res) => {
       });
     }
 
-    pipeline.set(`${cacheKey}:initialized`, "1", { EX: 3600 });
+    pipeline.set(`${cacheKey}:initialized`, "1", { EX: 30 });
 
     await pipeline.exec();
   } catch (error) {
@@ -238,9 +233,9 @@ export const updateConversations = asyncHandler(async (req, res) => {
           : item,
       );
 
-      await redisClient.setEx(
+      await redisClient.setex(
         cacheKey,
-        300,
+        30,
         JSON.stringify(updatedConversations),
       );
     }

@@ -1,13 +1,26 @@
+
 import proxy from "express-http-proxy";
 
-export const proxyWithHeader = (serviceUrl) => {
+export const proxyWithHeader = (serviceUrl, options = {}) => {
   return proxy(serviceUrl, {
+    ...options,
+
     proxyReqOptDecorator: (proxyReqOpts, srcReq) => {
-      proxyReqOpts.headers["x-user-id"] = srcReq.headers["x-user-id"];
-      proxyReqOpts.headers["x-user-email"] = srcReq.headers["x-user-email"];
-      proxyReqOpts.headers["x-user-name"] = srcReq.headers["x-user-name"];
-      proxyReqOpts.headers["x-user-avatar"] = srcReq.headers["x-user-avatar"];
-      proxyReqOpts.headers["x-session-id"] = srcReq.headers["x-session-id"];
+      const headersToForward = [
+        "x-user-id",
+        "x-user-email",
+        "x-user-name",
+        "x-user-avatar",
+        "x-session-id",
+      ];
+
+      headersToForward.forEach((header) => {
+        const value = srcReq.headers[header];
+
+        if (value !== undefined) {
+          proxyReqOpts.headers[header] = value;
+        }
+      });
 
       return proxyReqOpts;
     },

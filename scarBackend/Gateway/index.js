@@ -53,7 +53,11 @@ app.use(
 app.use(
   "/api/v1/chat",
   verifyJWT,
-  proxyWithHeader(process.env.CHAT_SERVICE_URL),
+  proxyWithHeader(process.env.CHAT_SERVICE_URL, {
+    proxyReqPathResolver: (req) => {
+      return `/api/v1/chat${req.url}`;
+    },
+  }),
 );
 app.use("/api/v1/agent", verifyJWT,proxyWithHeader(process.env.AGENT_SERVICE_URL))
 app.get("/", (req, res) => {

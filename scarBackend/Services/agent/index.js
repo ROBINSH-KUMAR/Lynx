@@ -1,21 +1,26 @@
 import dotenv from "dotenv";
-dotenv.config();
-import express from "express";
-import connectDB from "./config/db.js";
 
+dotenv.config({ path: "./.env" });
+
+// Import dependencies after dotenv loads
+const { default: express } = await import("express");
+const { default: connectDB } = await import("./config/db.js");
+const { default: router } = await import("./router/agent.router.js");
 
 const app = express();
 
-app.get("/",(req,res)=>{
-  res.send("Agent service is running")
-})
+app.get("/", (req, res) => {
+  res.send("Agent service is running");
+});
 
-const PORT = process.env.PORT || 8003
+app.use("/api/v1/agent", router);
+
+const PORT = process.env.PORT || 8003;
 
 connectDB()
   .then(() => {
     const server = app.listen(PORT, () => {
-      console.log(`Chat Service running on http://localhost:${PORT}`);
+      console.log(`Agent Service running on http://localhost:${PORT}`);
     });
 
     server.on("error", (err) => {

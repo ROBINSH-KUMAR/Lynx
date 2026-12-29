@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
-  Menu, PanelRight, Phone, Video, Bot, User, Plus, Paperclip, Mic,
+  PanelLeft, PanelRight, Phone, Video, Bot, User, Plus, Paperclip, Mic,
   Send, X, MoreHorizontal, Pencil, Copy, Check, Trash2, MousePointer2,
   Sparkles, Code2, FileText, Image as ImageIcon, Presentation, Search,
 } from "lucide-react";
+import { WOLF_LOGO } from "./Sidebar";
 
 const tools = [
   { name: "Auto", icon: Sparkles, description: "Automatic mode" },
@@ -18,26 +19,57 @@ const tools = [
 const getMessageTime = (message) => {
   const date = message.createdAt || message.timestamp || message.sentAt;
   if (!date) return "";
-  const parsedDate = new Date(date);
-  if (Number.isNaN(parsedDate.getTime())) return "";
-  return parsedDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 };
 
 const isOwnMessage = (role) => role === "user" || role === "current_user";
 const isAssistantMessage = (role) => role === "assistant" || role === "scar";
+const menuItem = "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-gray-200 hover:bg-white/10";
+const headerButton = "p-2 rounded-xl text-gray-300 hover:text-white hover:bg-white/10 transition";
 
-const Avatar = memo(function Avatar({ src, name, assistant = false, size = "w-9 h-9", onPreview }) {
+const suggestions = [
+  { label: "Write code", tool: "Coding", icon: Code2 },
+  { label: "Make a PPT", tool: "PPT", icon: Presentation },
+  { label: "Summarize a PDF", tool: "PDF", icon: FileText },
+  { label: "Create an image", tool: "Image", icon: ImageIcon },
+];
+
+const uploads = [
+  { label: "Upload file", accept: "", icon: Paperclip },
+  { label: "Upload image", accept: "image/*", icon: ImageIcon },
+  { label: "Upload PDF", accept: "application/pdf,.pdf", icon: FileText },
+];
+
+const getGreeting = () => {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+};
+
+// Mounted only while waiting, so the labels restart for every reply
+function Thinking() {
+  const labels = ["Thinking", "Analyzing", "Reasoning"]; // shown in turn
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setStep((s) => (s + 1) % labels.length), 1800);
+    return () => clearInterval(timer);
+  }, []);
   return (
-    <button
-      type="button"
-      onClick={(event) => {
-        event.stopPropagation();
-        onPreview?.({ src, name, assistant });
-      }}
-      className={`${size} shrink-0 rounded-full overflow-hidden flex items-center justify-center bg-[#393440] border border-white/10`}
-      title={`View ${name}'s profile`}
-    >
-      {src ? <img src={src} alt={name} className="w-full h-full object-cover" /> : assistant ? <Bot size={19} className="text-[#d7c2e8]" /> : <User size={19} className="text-gray-300" />}
+    <div role="status" className="flex items-center gap-3 text-sm text-gray-400">
+      <img src={WOLF_LOGO} alt="" className="h-6 w-6 object-contain animate-pulse" />
+      <span className="animate-pulse">{labels[step]}...</span>
+    </div>
+  );
+}
+
+const Avatar = memo(function Avatar({ src, name, size = "w-9 h-9", onPreview }) {
+  return (
+    <button type="button" title={`View ${name}'s profile`}
+      onClick={(event) => { event.stopPropagation(); onPreview?.({ src, name }); }}
+      className={`${size} shrink-0 rounded-full overflow-hidden flex items-center justify-center bg-[#393440] border border-white/10`}>
+      {src ? <img src={src} alt={name} className="w-full h-full object-cover" />
+        : <User size={19} className="text-gray-300" />}
     </button>
   );
 });
@@ -58,12 +90,13 @@ const MessageRow = memo(function MessageRow({
       onTouchMove={onTouchMove}
       onClick={() => onRowClick(message.id)}
     >
-      {!ownMessage && <div className="pt-1"><Avatar src={avatar} name={displayName} assistant={assistantMessage} size="w-8 h-8" onPreview={onAvatarPreview} /></div>}
+      {/* AI replies have no avatar; other participants still do */}
+      {!ownMessage && !assistantMessage && <div className="pt-1"><Avatar src={avatar} name={displayName} size="w-8 h-8" onPreview={onAvatarPreview} /></div>}
 
-      <div className={`min-w-0 max-w-[85%] sm:max-w-[75%] md:max-w-[72%] flex flex-col ${ownMessage ? "items-end" : "items-start"}`}>
-        <div className={`relative rounded-2xl px-4 py-3 text-[14px] leading-6 break-words whitespace-pre-wrap ${ownMessage ? "bg-[#655174] text-white rounded-br-md" : "bg-[#25232c] text-gray-100 border border-white/[0.06] rounded-bl-md"} ${selected ? "ring-2 ring-purple-400" : ""}`}>
+      <div className={`min-w-0 flex flex-col ${ownMessage ? "max-w-[88%] sm:max-w-[78%] md:max-w-[75%] items-end" : "w-full max-w-full items-start"}`}>
+        <div className={`relative max-w-full text-[15px] leading-[1.75] break-words whitespace-pre-wrap ${ownMessage ? "rounded-3xl rounded-br-lg bg-[#34323a] px-4 py-3 text-gray-100" : "w-full text-[#ececf1]"} ${selected ? "ring-2 ring-purple-400 rounded-xl" : ""}`}>
           {editing ? (
-            <div className="min-w-[220px]">
+            <div className="min-w-0 w-[min(260px,65vw)]">
               <textarea value={editingText} onChange={(event) => onEditingTextChange(event.target.value)} autoFocus rows={3} className="w-full resize-y bg-black/20 rounded-lg p-2 text-white outline-none border border-white/10" />
               <div className="flex justify-end gap-2 mt-2">
                 <button type="button" onClick={onCancelEdit} className="text-xs text-gray-300 hover:text-white">Cancel</button>
@@ -74,7 +107,7 @@ const MessageRow = memo(function MessageRow({
           {message.tool && message.tool !== "Auto" && <div className="mt-2 text-[10px] opacity-60">{message.tool}</div>}
         </div>
 
-        <div className="w-full flex items-center justify-between gap-3 mt-1 px-1">
+        <div className={`w-full flex items-center justify-between gap-3 mt-1 ${ownMessage ? "px-1" : ""}`}>
           <div className="flex items-center gap-2 text-[10px] text-gray-500">
             <span>{getMessageTime(message)}</span>
             {ownMessage && <Check size={12} className="text-purple-300" />}
@@ -92,7 +125,7 @@ const MessageRow = memo(function MessageRow({
 
 function ChatPanel({
   messages = [], setMessages, onSend, onOpenSidebar, onOpenArtifacts,
-  artifactsCollapsed = false, onAudioCall, onVideoCall, agentName = "Scar",
+  onAudioCall, onVideoCall, agentName = "Lynx", isLoading,
   currentUser = { name: "Nicky", avatar: "" }, mode = "assistant",
 }) {
   const [input, setInput] = useState("");
@@ -101,371 +134,382 @@ function ChatPanel({
   const [activeMenu, setActiveMenu] = useState(null);
   const [editingMessageId, setEditingMessageId] = useState(null);
   const [editingText, setEditingText] = useState("");
-  const editingTextRef = useRef("");
   const [selectedIds, setSelectedIds] = useState([]);
-  const [selectionMode, setSelectionMode] = useState(false);
   const [previewAvatar, setPreviewAvatar] = useState(null);
   const [isListening, setIsListening] = useState(false);
+  const selectionMode = selectedIds.length > 0;
+  const [files, setFiles] = useState([]);
+  const [showWarning, setShowWarning] = useState(() => {
+    try { return !localStorage.getItem("ai-warning-seen"); } catch { return true; }
+  });
+  const [sentAt, setSentAt] = useState(null); // message count when last sent
+  const replied = sentAt !== null && messages.slice(sentAt).some((m) => isAssistantMessage(m.role) && m.text);
+  const waiting = mode !== "messaging" && (isLoading ?? (sentAt !== null && !replied));
 
+  // A chat is new until the user has sent something
+  const isNewChat = mode !== "messaging" && !waiting && !messages.some((m) => isOwnMessage(m.role));
+
+  const editingTextRef = useRef("");
   const textareaRef = useRef(null);
-  const messagesContainerRef = useRef(null);
+  const containerRef = useRef(null);
   const fileInputRef = useRef(null);
   const longPressTimer = useRef(null);
   const longPressTriggered = useRef(false);
   const recognitionRef = useRef(null);
-  const hasAutoScrolledRef = useRef(false);
-  const previousMessagesMetaRef = useRef({
-    length: messages.length,
-    lastId: messages[messages.length - 1]?.id,
-  });
+  const previousLength = useRef(0);
 
-  // Scroll only when a message is appended; edits and deletions do not scroll.
-  const lastMessageId = messages[messages.length - 1]?.id;
+  // Scroll only when messages are added; edits and deletions do not scroll.
   useEffect(() => {
-    const previous = previousMessagesMetaRef.current;
-    previousMessagesMetaRef.current = { length: messages.length, lastId: lastMessageId };
-    const shouldScroll = (!hasAutoScrolledRef.current && messages.length > 0) || messages.length > previous.length;
-    hasAutoScrolledRef.current = true;
-    if (!shouldScroll || lastMessageId == null) return;
+    const added = messages.length > previousLength.current;
+    previousLength.current = messages.length;
+    const container = containerRef.current;
+    if (added && container) container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+  }, [messages.length]);
 
-    const container = messagesContainerRef.current;
-    if (!container) return;
-    const frameId = requestAnimationFrame(() => {
-      container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
-    });
-    return () => cancelAnimationFrame(frameId);
-  }, [messages.length, lastMessageId]);
+  useEffect(() => {
+    const container = containerRef.current;
+    if (waiting && container) container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+  }, [waiting]);
+
+  useEffect(() => {
+    if (!showWarning || mode === "messaging") return;
+    try { localStorage.setItem("ai-warning-seen", "true"); } catch { /* storage blocked */ }
+    const timer = setTimeout(() => setShowWarning(false), 6000);
+    return () => clearTimeout(timer);
+  }, [showWarning, mode]);
 
   useEffect(() => () => {
     clearTimeout(longPressTimer.current);
     recognitionRef.current?.stop();
   }, []);
 
-  const handleInputChange = useCallback((event) => {
-    const textarea = event.target;
-    setInput(textarea.value);
-    const maxHeight = 180;
+  // Grow the textarea with its content, including dictated text
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
     textarea.style.height = "40px";
-    const contentHeight = textarea.scrollHeight;
-    if (contentHeight <= maxHeight) {
-      textarea.style.height = `${Math.max(40, contentHeight)}px`;
-      textarea.style.overflowY = "hidden";
-    } else {
-      textarea.style.height = `${maxHeight}px`;
-      textarea.style.overflowY = "auto";
-    }
-  }, []);
+    const height = textarea.scrollHeight;
+    textarea.style.height = `${Math.min(180, Math.max(40, height))}px`;
+    textarea.style.overflowY = height > 180 ? "auto" : "hidden";
+  }, [input]);
 
-  const resetTextarea = useCallback(() => {
+  const handleSend = () => {
+    const text = input.trim();
+    if (!text && files.length === 0) return;
+    setSentAt(messages.length);
+    const result = onSend?.(text, selectedTool, files);
+    setFiles([]);
+    // If onSend returns a promise, stop waiting when it settles, even on failure
+    if (result?.then) {
+      Promise.resolve(result)
+        .catch((error) => console.error("Unable to send:", error))
+        .finally(() => setSentAt(null));
+    }
     setInput("");
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "40px";
-      textareaRef.current.style.overflowY = "hidden";
-      textareaRef.current.scrollTop = 0;
-    }
-  }, []);
-
-  const handleSendMessage = useCallback(() => {
-    const trimmedText = input.trim();
-    if (!trimmedText) return;
-    onSend?.(trimmedText, selectedTool);
-    resetTextarea();
     setToolMenuOpen(false);
-  }, [input, onSend, selectedTool, resetTextarea]);
+  };
 
-  const handleKeyDown = useCallback((event) => {
+  const handleKeyDown = (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      handleSendMessage();
+      handleSend();
     }
-  }, [handleSendMessage]);
+  };
 
-  const openMessageMenu = useCallback((event, message) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const showMenu = useCallback((message, x, y) => {
     setToolMenuOpen(false);
     setActiveMenu({
       message,
-      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 200)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 210)),
+      x: Math.max(8, Math.min(x, window.innerWidth - 200)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 210)),
     });
   }, []);
 
-  const openMenuFromButton = useCallback((event, message) => {
+  const openContextMenu = useCallback((event, message) => {
+    event.preventDefault();
+    event.stopPropagation();
+    showMenu(message, event.clientX, event.clientY);
+  }, [showMenu]);
+
+  const openButtonMenu = useCallback((event, message) => {
     event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
-    const menuWidth = 190;
-    const menuHeight = 190;
-    const x = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
-    let y = rect.top - menuHeight - 8;
-    if (y < 8) y = Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
-    setToolMenuOpen(false);
-    setActiveMenu({ message, x, y });
-  }, []);
+    const above = rect.top - 198;
+    showMenu(message, rect.right - 190, above < 8 ? rect.bottom + 8 : above);
+  }, [showMenu]);
 
   const handleTouchStart = useCallback((event, message) => {
     longPressTriggered.current = false;
-    const touch = event.touches[0];
-    const x = touch.clientX;
-    const y = touch.clientY;
+    const { clientX, clientY } = event.touches[0];
     clearTimeout(longPressTimer.current);
     longPressTimer.current = setTimeout(() => {
       longPressTriggered.current = true;
-      setToolMenuOpen(false);
-      setActiveMenu({
-        message,
-        x: Math.max(8, Math.min(x, window.innerWidth - 200)),
-        y: Math.max(8, Math.min(y, window.innerHeight - 210)),
-      });
+      showMenu(message, clientX, clientY);
     }, 550);
+  }, [showMenu]);
+
+  const stopLongPress = useCallback(() => clearTimeout(longPressTimer.current), []);
+
+  const changeEditingText = useCallback((value) => {
+    editingTextRef.current = value;
+    setEditingText(value);
   }, []);
 
-  const handleTouchEnd = useCallback(() => clearTimeout(longPressTimer.current), []);
-  const handleTouchMove = useCallback(() => clearTimeout(longPressTimer.current), []);
-
-  const startEditing = useCallback((message) => {
+  const startEditing = (message) => {
     setEditingMessageId(message.id);
-    const initialText = message.text || "";
-    editingTextRef.current = initialText;
-    setEditingText(initialText);
+    changeEditingText(message.text || "");
     setActiveMenu(null);
-  }, []);
+  };
 
-  const saveEditedMessage = useCallback((messageId) => {
-    const updatedText = editingTextRef.current.trim();
-    if (!updatedText || !setMessages) return;
-    setMessages((previous) => previous.map((message) => message.id === messageId
-      ? { ...message, text: updatedText, edited: true }
-      : message));
-    editingTextRef.current = "";
+  const cancelEdit = useCallback(() => {
     setEditingMessageId(null);
-    setEditingText("");
-  }, [setMessages]);
+    changeEditingText("");
+  }, [changeEditingText]);
 
-  const deleteMessage = useCallback((messageId) => {
-    if (!setMessages) return;
-    setMessages((previous) => previous.filter((message) => message.id !== messageId));
-    setSelectedIds((previous) => {
-      const updated = previous.filter((id) => id !== messageId);
-      setSelectionMode(updated.length > 0);
-      return updated;
-    });
-    setActiveMenu(null);
-  }, [setMessages]);
+  const saveEdit = useCallback((id) => {
+    const text = editingTextRef.current.trim();
+    if (!text || !setMessages) return;
+    setMessages((previous) => previous.map((m) => (m.id === id ? { ...m, text, edited: true } : m)));
+    cancelEdit();
+  }, [setMessages, cancelEdit]);
 
-  const copyMessage = useCallback(async (message) => {
-    try { await navigator.clipboard.writeText(message.text || ""); }
-    catch (error) { console.error("Unable to copy message:", error); }
-    setActiveMenu(null);
-  }, []);
-
-  const toggleMessageSelection = useCallback((messageId) => {
-    setSelectedIds((previous) => {
-      const updated = previous.includes(messageId)
-        ? previous.filter((id) => id !== messageId)
-        : [...previous, messageId];
-      setSelectionMode(updated.length > 0);
-      return updated;
-    });
-    setActiveMenu(null);
-  }, []);
-
-  const cancelSelection = useCallback(() => {
-    setSelectedIds([]);
-    setSelectionMode(false);
-  }, []);
-
-  const copySelectedMessages = useCallback(async () => {
-    const selected = new Set(selectedIds);
-    const text = messages.filter((message) => selected.has(message.id)).map((message) => message.text).join("\n\n");
+  const copyText = async (text) => {
     try { await navigator.clipboard.writeText(text); }
-    catch (error) { console.error("Unable to copy messages:", error); }
-    cancelSelection();
-  }, [messages, selectedIds, cancelSelection]);
+    catch (error) { console.error("Unable to copy:", error); }
+  };
 
-  const deleteSelectedMessages = useCallback(() => {
+  const toggleSelection = useCallback((id) => {
+    setSelectedIds((previous) => previous.includes(id) ? previous.filter((x) => x !== id) : [...previous, id]);
+    setActiveMenu(null);
+  }, []);
+
+  const deleteMessages = (ids) => {
     if (!setMessages) return;
-    const selected = new Set(selectedIds);
-    setMessages((previous) => previous.filter((message) => !selected.has(message.id)));
-    cancelSelection();
-  }, [setMessages, selectedIds, cancelSelection]);
+    setMessages((previous) => previous.filter((m) => !ids.includes(m.id)));
+    setSelectedIds((previous) => previous.filter((id) => !ids.includes(id)));
+    setActiveMenu(null);
+  };
 
-  const chooseTool = useCallback((toolName) => {
-    setSelectedTool(toolName);
-    setToolMenuOpen(false);
-  }, []);
+  const copySelected = async () => {
+    await copyText(messages.filter((m) => selectedIds.includes(m.id)).map((m) => m.text).join("\n\n"));
+    setSelectedIds([]);
+  };
 
-  const handleFileSelect = useCallback((event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    // Connect your file upload API here.
-    console.log("Selected file:", file);
-    event.target.value = "";
-  }, []);
-
-  const toggleMicrophone = useCallback(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      alert("Speech recognition is not supported in this browser.");
+  const handleRowClick = useCallback((id) => {
+    if (longPressTriggered.current) {
+      longPressTriggered.current = false;
       return;
     }
+    if (selectionMode) toggleSelection(id);
+  }, [selectionMode, toggleSelection]);
+
+  const handleFileSelect = (event) => {
+    const picked = Array.from(event.target.files || []);
+    setFiles((previous) => [...previous, ...picked]);
+    event.target.value = "";
+  };
+
+  const pickFiles = (accept) => {
+    fileInputRef.current.accept = accept;
+    fileInputRef.current.click();
+    setToolMenuOpen(false);
+  };
+
+  const toggleMicrophone = () => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) return alert("Speech recognition is not supported in this browser.");
     if (isListening) {
       recognitionRef.current?.stop();
-      setIsListening(false);
-      return;
+      return setIsListening(false);
     }
-    const recognition = new SpeechRecognition();
+    const recognition = new Recognition();
     recognition.lang = "en-IN";
     recognition.continuous = true;
     recognition.interimResults = true;
+    const before = input;
     recognition.onresult = (event) => {
-      let transcript = "";
-      for (let index = event.resultIndex; index < event.results.length; index++) {
-        transcript += event.results[index][0].transcript;
-      }
-      setInput((previous) => previous ? `${previous} ${transcript}` : transcript);
+      const transcript = Array.from(event.results, (result) => result[0].transcript).join("");
+      setInput(before ? `${before} ${transcript}` : transcript);
     };
     recognition.onend = () => setIsListening(false);
     recognition.onerror = () => setIsListening(false);
     recognitionRef.current = recognition;
     recognition.start();
     setIsListening(true);
-  }, [isListening]);
+  };
 
-  const handleAvatarPreview = useCallback((avatar) => setPreviewAvatar(avatar), []);
-  const handleRowClick = useCallback((messageId) => {
-    if (longPressTriggered.current) {
-      longPressTriggered.current = false;
-      return;
-    }
-    if (selectionMode) toggleMessageSelection(messageId);
-  }, [selectionMode, toggleMessageSelection]);
-  const handleCancelEdit = useCallback(() => {
-    editingTextRef.current = "";
-    setEditingMessageId(null);
-    setEditingText("");
-  }, []);
-  const handleEditingTextChange = useCallback((value) => {
-    editingTextRef.current = value;
-    setEditingText(value);
-  }, []);
+  const messaging = mode === "messaging";
 
   return (
     <div className="relative flex flex-col flex-1 min-w-0 h-full overflow-hidden bg-transparent text-white">
-      <header className="relative z-30 shrink-0 h-[68px] flex items-center justify-between px-4 md:px-6 border-b border-white/[0.06] bg-transparent">
+      <header className="relative z-30 shrink-0 h-12 flex items-center justify-between px-3 sm:px-5 md:px-7 border-b border-white/[0.06]">
         <div className="flex items-center gap-3 min-w-0">
-          <button type="button" onClick={onOpenSidebar} className="md:hidden p-2 rounded-xl hover:bg-white/10 transition" aria-label="Open sidebar"><Menu size={21} /></button>
-          <Avatar src="" name={agentName} assistant size="w-10 h-10" onPreview={handleAvatarPreview} />
-          <div className="min-w-0"><h2 className="font-semibold text-[15px] truncate">{agentName}</h2><p className="text-xs text-gray-400">{mode === "messaging" ? "Messaging" : "AI Assistant"}</p></div>
+          <button type="button" onClick={onOpenSidebar} className="md:hidden p-2 rounded-xl hover:bg-white/10 transition" aria-label="Open sidebar"><PanelLeft size={21} /></button>
+          <img src={WOLF_LOGO} alt="" className="h-7 w-7 shrink-0 object-contain md:hidden" />
+          <div className="min-w-0">
+            <h2 className="font-semibold text-sm leading-5 truncate">{agentName}</h2>
+            <p className="text-[11px] leading-4 text-gray-400">{messaging ? "Messaging" : "AI Assistant"}</p>
+          </div>
         </div>
         <div className="flex items-center gap-1 sm:gap-2">
-          <button type="button" onClick={onAudioCall} className="p-2.5 rounded-xl text-gray-300 hover:text-white hover:bg-white/10 transition" title="Audio call"><Phone size={19} /></button>
-          <button type="button" onClick={onVideoCall} className="p-2.5 rounded-xl text-gray-300 hover:text-white hover:bg-white/10 transition" title="Video call"><Video size={20} /></button>
-          <button type="button" onClick={onOpenArtifacts} className="p-2.5 rounded-xl text-gray-300 hover:text-white hover:bg-white/10 transition" title="Open artifacts"><PanelRight size={20} /></button>
+          <button type="button" onClick={onAudioCall} className={headerButton} title="Audio call"><Phone size={19} /></button>
+          <button type="button" onClick={onVideoCall} className={headerButton} title="Video call"><Video size={20} /></button>
+          <button type="button" onClick={onOpenArtifacts} className={headerButton} title="Open artifacts"><PanelRight size={20} /></button>
         </div>
       </header>
 
-      {selectionMode && <div className="relative z-50 shrink-0 flex items-center justify-between gap-3 px-5 py-3 bg-[#292530] border-b border-white/10 shadow-lg">
-        <span className="text-sm text-gray-200">{selectedIds.length} message(s) selected</span>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={copySelectedMessages} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-gray-200 hover:bg-white/10"><Copy size={15} />Copy</button>
-          <button type="button" onClick={deleteSelectedMessages} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-red-400 hover:bg-red-500/10"><Trash2 size={15} />Delete</button>
-          <button type="button" onClick={cancelSelection} className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10" title="Cancel selection"><X size={17} /></button>
+      {selectionMode && (
+        <div className="relative z-50 shrink-0 flex items-center justify-between gap-3 px-5 py-3 bg-[#292530] border-b border-white/10 shadow-lg">
+          <span className="text-sm text-gray-200">{selectedIds.length} message(s) selected</span>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={copySelected} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-gray-200 hover:bg-white/10"><Copy size={15} />Copy</button>
+            <button type="button" onClick={() => deleteMessages(selectedIds)} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-red-400 hover:bg-red-500/10"><Trash2 size={15} />Delete</button>
+            <button type="button" onClick={() => setSelectedIds([])} className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10" title="Cancel selection"><X size={17} /></button>
+          </div>
         </div>
-      </div>}
+      )}
 
-      <main ref={messagesContainerRef} className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-5 md:px-8 py-6">
-        <div className="max-w-4xl mx-auto w-full flex flex-col gap-6">
-          {messages.map((message) => {
-            const ownMessage = isOwnMessage(message.role);
-            const assistantMessage = isAssistantMessage(message.role);
-            const selected = selectedIds.includes(message.id);
+      <main ref={containerRef} className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 md:px-8 py-5 sm:py-6">
+        <div className="max-w-3xl mx-auto w-full min-h-full flex flex-col gap-8 sm:gap-10">
+          {isNewChat && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
+              <img src={WOLF_LOGO} alt="" className="h-20 w-20 object-contain opacity-30" />
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{getGreeting()}, {currentUser.name}</h1>
+              <div className="flex flex-wrap justify-center gap-2">
+                {suggestions.map(({ label, tool, icon: SuggestionIcon }) => (
+                  <button key={label} type="button" onClick={() => { setSelectedTool(tool); textareaRef.current?.focus(); }}
+                    className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-sm text-gray-300 hover:bg-[#655174]/30 hover:text-white transition">
+                    <SuggestionIcon size={16} className="text-[#d7c2e8]" />{label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {(isNewChat ? [] : messages).map((message) => {
+            if (waiting && isAssistantMessage(message.role) && !message.text) return null;
+            const own = isOwnMessage(message.role);
+            const assistant = isAssistantMessage(message.role);
             const editing = editingMessageId === message.id;
-            const avatar = ownMessage ? currentUser.avatar : message.avatar || "";
-            const displayName = ownMessage ? currentUser.name : assistantMessage ? agentName : message.name || "Participant";
-            return <MessageRow
-              key={message.id}
-              message={message}
-              ownMessage={ownMessage}
-              assistantMessage={assistantMessage}
-              selected={selected}
-              editing={editing}
-              avatar={avatar}
-              displayName={displayName}
-              editingText={editing ? editingText : ""}
-              onEditingTextChange={handleEditingTextChange}
-              onCancelEdit={handleCancelEdit}
-              onSaveEdit={saveEditedMessage}
-              onContextMenu={openMessageMenu}
-              onTouchStart={handleTouchStart}
-              onTouchEnd={handleTouchEnd}
-              onTouchMove={handleTouchMove}
-              onRowClick={handleRowClick}
-              onAvatarPreview={handleAvatarPreview}
-              onOpenMenu={openMenuFromButton}
-            />;
+            return (
+              <MessageRow
+                key={message.id}
+                message={message}
+                ownMessage={own}
+                assistantMessage={assistant}
+                selected={selectedIds.includes(message.id)}
+                editing={editing}
+                avatar={own ? currentUser.avatar : message.avatar || ""}
+                displayName={own ? currentUser.name : assistant ? agentName : message.name || "Participant"}
+                editingText={editing ? editingText : ""}
+                onEditingTextChange={changeEditingText}
+                onCancelEdit={cancelEdit}
+                onSaveEdit={saveEdit}
+                onContextMenu={openContextMenu}
+                onTouchStart={handleTouchStart}
+                onTouchEnd={stopLongPress}
+                onTouchMove={stopLongPress}
+                onRowClick={handleRowClick}
+                onAvatarPreview={setPreviewAvatar}
+                onOpenMenu={openButtonMenu}
+              />
+            );
           })}
+          {waiting && <Thinking />}
         </div>
       </main>
 
-      {activeMenu && <>
-        <div className="fixed inset-0 z-[9998] bg-transparent" onClick={() => setActiveMenu(null)} />
-        <div className="fixed z-[9999] w-[190px] rounded-xl border border-white/10 bg-[#211e27] shadow-2xl p-1.5" style={{ left: activeMenu.x, top: activeMenu.y }} onClick={(event) => event.stopPropagation()}>
-          <button type="button" onClick={() => startEditing(activeMenu.message)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-gray-200 hover:bg-white/10"><Pencil size={16} />Edit</button>
-          <button type="button" onClick={() => copyMessage(activeMenu.message)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-gray-200 hover:bg-white/10"><Copy size={16} />Copy</button>
-          <button type="button" onClick={() => toggleMessageSelection(activeMenu.message.id)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-gray-200 hover:bg-white/10"><MousePointer2 size={16} />Select</button>
-          <div className="h-px bg-white/10 my-1" />
-          <button type="button" onClick={() => deleteMessage(activeMenu.message.id)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-red-400 hover:bg-red-500/10"><Trash2 size={16} />Delete</button>
-        </div>
-      </>}
+      {activeMenu && (
+        <>
+          <div className="fixed inset-0 z-[9998]" onClick={() => setActiveMenu(null)} />
+          <div className="fixed z-[9999] w-[190px] rounded-xl border border-white/10 bg-[#211e27] shadow-2xl p-1.5" style={{ left: activeMenu.x, top: activeMenu.y }}>
+            <button type="button" onClick={() => startEditing(activeMenu.message)} className={menuItem}><Pencil size={16} />Edit</button>
+            <button type="button" onClick={() => { copyText(activeMenu.message.text || ""); setActiveMenu(null); }} className={menuItem}><Copy size={16} />Copy</button>
+            <button type="button" onClick={() => toggleSelection(activeMenu.message.id)} className={menuItem}><MousePointer2 size={16} />Select</button>
+            <div className="h-px bg-white/10 my-1" />
+            <button type="button" onClick={() => deleteMessages([activeMenu.message.id])} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-red-400 hover:bg-red-500/10"><Trash2 size={16} />Delete</button>
+          </div>
+        </>
+      )}
 
-      <footer className="relative z-40 shrink-0 w-full px-3 sm:px-5 md:px-8 pt-2 pb-3 bg-transparent">
-        <div className="max-w-4xl mx-auto w-full">
-          {selectedTool !== "Auto" && mode !== "messaging" && <div className="mb-2 flex items-center gap-2">
-            <span className="text-xs text-purple-200 bg-[#655174]/30 border border-purple-300/10 px-3 py-1 rounded-full">{selectedTool} mode</span>
-            <button type="button" onClick={() => setSelectedTool("Auto")} className="text-gray-400 hover:text-white" title="Reset tool"><X size={13} /></button>
-          </div>}
+      <footer className="relative z-40 shrink-0 w-full px-3 sm:px-5 md:px-8 pt-2 pb-2 bg-gradient-to-t from-[#191b21] via-[#191b21]/95 to-transparent">
+        <div className="max-w-2xl mx-auto w-full">
+          {files.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {files.map((file, index) => (
+                <span key={`${file.name}-${index}`} className="flex max-w-full items-center gap-2 rounded-xl border border-white/10 bg-[#29282f] px-3 py-1.5 text-xs text-gray-200">
+                  <FileText size={14} className="shrink-0 text-[#d7c2e8]" />
+                  <span className="max-w-[160px] truncate">{file.name}</span>
+                  <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((all) => all.filter((_, i) => i !== index))} className="text-gray-400 hover:text-white"><X size={13} /></button>
+                </span>
+              ))}
+            </div>
+          )}
 
-          <div className="relative flex items-center gap-2 sm:gap-3 w-full rounded-[26px] border border-white/10 bg-[#25232c] px-3 sm:px-4 py-2.5 shadow-[0_8px_35px_rgba(0,0,0,0.18)] focus-within:border-purple-300/30 transition">
+          <div className="relative flex items-end gap-1 w-full rounded-[24px] border border-white/[0.10] bg-[#29282f] px-2 py-1 shadow-[0_8px_30px_rgba(0,0,0,0.20)] focus-within:border-white/20 transition">
             <div className="relative shrink-0">
-              <button type="button" onClick={(event) => {
-                event.stopPropagation();
-                if (mode === "messaging") { fileInputRef.current?.click(); return; }
-                setToolMenuOpen((previous) => !previous);
-                setActiveMenu(null);
-              }} className="w-9 h-9 flex items-center justify-center rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition" title={mode === "messaging" ? "Attach file" : "Choose tool"}>
-                {mode === "messaging" ? <Paperclip size={20} /> : <Plus size={22} className={`transition-transform ${toolMenuOpen ? "rotate-45" : ""}`} />}
+              <button type="button" title={messaging ? "Attach file" : "Choose tool"}
+                onClick={() => {
+                  if (messaging) return fileInputRef.current?.click();
+                  setToolMenuOpen((open) => !open);
+                  setActiveMenu(null);
+                }}
+                className="mb-1 w-8 h-8 flex items-center justify-center rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition">
+                {messaging ? <Paperclip size={20} /> : <Plus size={22} className={`transition-transform ${toolMenuOpen ? "rotate-45" : ""}`} />}
               </button>
-              {toolMenuOpen && mode !== "messaging" && <div className="absolute bottom-12 left-0 z-[9999] w-56 rounded-2xl border border-white/10 bg-[#211e27] shadow-2xl p-2" onClick={(event) => event.stopPropagation()}>
-                <p className="px-3 py-2 text-[11px] uppercase tracking-wider text-gray-500">Choose a tool</p>
-                {tools.map((tool) => {
-                  const Icon = tool.icon;
-                  return <button key={tool.name} type="button" onClick={() => chooseTool(tool.name)} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition ${selectedTool === tool.name ? "bg-[#655174]/40 text-white" : "text-gray-300 hover:bg-white/10"}`}>
-                    <Icon size={18} /><div className="flex-1 min-w-0"><p className="text-sm font-medium">{tool.name}</p><p className="text-[10px] text-gray-500">{tool.description}</p></div>
-                    {selectedTool === tool.name && <Check size={15} className="text-purple-300" />}
-                  </button>;
-                })}
-              </div>}
+              {toolMenuOpen && !messaging && (
+                <div className="absolute bottom-12 left-0 z-[9999] w-[min(14rem,calc(100vw-2rem))] max-h-[60vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#211e27] shadow-2xl p-2">
+                  {uploads.map(({ label, accept, icon: UploadIcon }) => (
+                    <button key={label} type="button" onClick={() => pickFiles(accept)} className={menuItem}>
+                      <UploadIcon size={18} />{label}
+                    </button>
+                  ))}
+                  <div className="my-1 h-px bg-white/10" />
+                  <p className="px-3 py-2 text-[11px] text-gray-500">Choose a tool</p>
+                  {tools.map(({ name, icon: ToolIcon, description }) => (
+                    <button key={name} type="button" onClick={() => { setSelectedTool(name); setToolMenuOpen(false); }}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition ${selectedTool === name ? "bg-[#655174]/40 text-white" : "text-gray-300 hover:bg-white/10"}`}>
+                      <ToolIcon size={18} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium">{name}</p>
+                        <p className="text-[10px] text-gray-500">{description}</p>
+                      </div>
+                      {selectedTool === name && <Check size={15} className="text-purple-300" />}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileSelect} />
-            <textarea ref={textareaRef} value={input} onChange={handleInputChange} onKeyDown={handleKeyDown} rows={1} placeholder={mode === "messaging" ? "Write a message..." : "Message Scar..."} style={{ height: "40px", overflowY: "hidden" }} className="flex-1 min-w-0 min-h-[40px] max-h-[180px] self-center resize-none bg-transparent text-white text-[14px] leading-6 outline-none placeholder:text-gray-500 py-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-transparent" />
-            <button type="button" onClick={toggleMicrophone} className={`shrink-0 w-9 h-9 flex items-center justify-center rounded-full transition ${isListening ? "bg-red-500/20 text-red-400" : "text-gray-300 hover:text-white hover:bg-white/10"}`} title={isListening ? "Stop microphone" : "Use microphone"}><Mic size={19} /></button>
-            <button type="button" onClick={handleSendMessage} disabled={!input.trim()} className="shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-[#806394] text-white hover:bg-[#9678aa] disabled:opacity-40 disabled:cursor-not-allowed transition" title="Send message"><Send size={17} /></button>
+            {selectedTool !== "Auto" && !messaging && (
+              <button type="button" onClick={() => setSelectedTool("Auto")} title="Reset tool"
+                className="mb-1 flex h-8 shrink-0 items-center gap-1 rounded-full border border-purple-300/10 bg-[#655174]/30 px-2.5 text-xs text-purple-200">
+                <span className="max-w-[64px] truncate">{selectedTool}</span><X size={13} />
+              </button>
+            )}
+
+            <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
+            <textarea ref={textareaRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} rows={1}
+              placeholder={messaging ? "Write a message..." : `Ask ${agentName} `}
+              className="flex-1 min-w-0 min-h-[40px] max-h-[180px] resize-none px-1 bg-transparent text-white text-[15px] leading-6 outline-none placeholder:text-gray-400 py-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent]" />
+            <button type="button" onClick={toggleMicrophone} className={`mb-1 shrink-0 w-8 h-8 flex items-center justify-center rounded-full transition ${isListening ? "bg-red-500/20 text-red-400" : "text-gray-300 hover:text-white hover:bg-white/10"}`} title={isListening ? "Stop microphone" : "Use microphone"}><Mic size={19} /></button>
+            <button type="button" onClick={handleSend} disabled={!input.trim() && files.length === 0} className="mb-1 shrink-0 w-8 h-8 flex items-center justify-center rounded-full bg-[#eeeef0] text-[#202024] hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed transition" title="Send message"><Send size={17} /></button>
           </div>
-          <p className="text-center text-[10px] text-gray-500 mt-2">{mode === "messaging" ? "Messages are shown in this conversation." : "Scar can make mistakes. Check important information."}</p>
+          {showWarning && !messaging && <p className="text-center text-[10px] text-gray-500 mt-1.5">{agentName} can make mistakes. Check important information.</p>}
         </div>
       </footer>
 
-      {previewAvatar && <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-5" onClick={() => setPreviewAvatar(null)}>
-        <button type="button" onClick={() => setPreviewAvatar(null)} className="absolute top-5 right-5 p-2 rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Close avatar preview"><X size={22} /></button>
-        <div className="flex flex-col items-center gap-4" onClick={(event) => event.stopPropagation()}>
-          <div className="w-56 h-56 sm:w-72 sm:h-72 rounded-full overflow-hidden border-4 border-white/10 bg-[#393440] flex items-center justify-center shadow-2xl">
-            {previewAvatar.src ? <img src={previewAvatar.src} alt={previewAvatar.name} className="w-full h-full object-cover" /> : previewAvatar.assistant ? <Bot size={100} className="text-[#d7c2e8]" /> : <User size={100} className="text-gray-300" />}
+      {previewAvatar && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-5" onClick={() => setPreviewAvatar(null)}>
+          <button type="button" className="absolute top-5 right-5 p-2 rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Close avatar preview"><X size={22} /></button>
+          <div className="flex flex-col items-center gap-4" onClick={(event) => event.stopPropagation()}>
+            <div className="w-56 h-56 sm:w-72 sm:h-72 rounded-full overflow-hidden border-4 border-white/10 bg-[#393440] flex items-center justify-center shadow-2xl">
+              {previewAvatar.src ? <img src={previewAvatar.src} alt={previewAvatar.name} className="w-full h-full object-cover" />
+                : <User size={100} className="text-gray-300" />}
+            </div>
+            <h3 className="text-lg font-semibold text-white">{previewAvatar.name}</h3>
           </div>
-          <h3 className="text-lg font-semibold text-white">{previewAvatar.name}</h3>
         </div>
-      </div>}
+      )}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import ApiError from "../utils/ApiError.js";
+
 export const getGatewayUser = (req, res, next) => {
   const userId = req.headers["x-user-id"];
 

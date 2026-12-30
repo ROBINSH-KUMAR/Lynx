@@ -50,18 +50,19 @@ const getGreeting = () => {
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 };
 
+const THINKING_LABELS = ["Thinking", "Analyzing", "Reasoning"];
+
 // Mounted only while waiting, so the labels restart for every reply
 function Thinking() {
-  const labels = ["Thinking", "Analyzing", "Reasoning"]; // shown in turn
   const [step, setStep] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setStep((s) => (s + 1) % labels.length), 1800);
+    const timer = setInterval(() => setStep((s) => (s + 1) % THINKING_LABELS.length), 1800);
     return () => clearInterval(timer);
   }, []);
   return (
     <div role="status" className="flex items-center gap-3 text-sm text-gray-400">
       <img src={WOLF_LOGO} alt="" className="h-6 w-6 object-contain animate-pulse" />
-      <span className="animate-pulse">{labels[step]}...</span>
+      <span className="animate-pulse">{THINKING_LABELS[step]}...</span>
     </div>
   );
 }
@@ -178,6 +179,7 @@ function ChatPanel({
 }) {
   const [input, setInput] = useState("");
   const [pendingMessage, setPendingMessage] = useState(null);
+  const [sendError, setSendError] = useState("");
   const [selectedTool, setSelectedTool] = useState("Auto");
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState(null);
@@ -196,7 +198,7 @@ function ChatPanel({
   const welcomeName = currentUser.fullName?.trim().split(/\s+/)[0] || currentUser.name;
 
   // A chat is new until the user has sent something
-  const isNewChat = mode !== "messaging" && !waiting && !messages.some((m) => isOwnMessage(m.role));
+  const isNewChat = mode !== "messaging" && !waiting && !pendingMessage && !messages.some((m) => isOwnMessage(m.role));
 
   const editingTextRef = useRef("");
   const textareaRef = useRef(null);
@@ -248,6 +250,7 @@ function ChatPanel({
     const text = input.trim();
     if (!text && files.length === 0) return;
     sendInFlightRef.current = true;
+    setSendError("");
     setSentAt(messages.length);
     if (text) {
       setPendingMessage({
@@ -260,12 +263,18 @@ function ChatPanel({
     setInput("");
     setFiles([]);
     setToolMenuOpen(false);
+    let sendFailed = false;
     try {
       await onSend?.(text, selectedTool, files);
     } catch (error) {
       console.error("Unable to send:", error);
+      sendFailed = true;
+      const detail = error?.response?.data?.message || error?.message;
+      setSendError(detail
+        ? `Couldn’t send this message: ${detail}`
+        : "Couldn’t send this message. Check that the chat service and database are running, then try again.");
     } finally {
-      setPendingMessage(null);
+      if (!sendFailed) setPendingMessage(null);
       sendInFlightRef.current = false;
       setSentAt(null);
     }
@@ -471,6 +480,7 @@ function ChatPanel({
               />
             );
           })}
+          {sendError && <p role="alert" className="self-end max-w-[85%] rounded-xl border border-red-400/20 bg-red-950/20 px-3 py-2 text-xs text-red-300">{sendError}</p>}
           {waiting && <Thinking />}
         </div>
       </main>

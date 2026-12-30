@@ -2,19 +2,19 @@
 import { useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
-import Sidebar from "../components/Sidebar";
-import ChatPanel from "../components/ChatPanel";
-import ArtifactsPanel from "../components/ArtifactsPanel";
+import Sidebar from "./Sidebar.jsx";
+import ChatPanel from "./ChatPanel.jsx";
+import ArtifactsPanel from "./ArtifactsPanel.jsx";
 
 import {
   addMessage,
   setMessage,
-} from "../redux/slice/messageSlice";
+} from "../redux/slice/messageSlice.js";
 
 import {
   addConversation,
   setSelectedConversation,
-} from "../redux/slice/conversationsSlice";
+} from "../redux/slice/conversationsSlice.js";
 import { createConversation, saveMessage as saveMessageRequest } from "../service/conversation.js";
 
 function Home() {

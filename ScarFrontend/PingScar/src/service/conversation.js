@@ -29,3 +29,8 @@ export const saveMessage = async (message) => {
   const { data } = await api.post("chat/messages", message);
   return data;
 };
+
+export const UpdateConversation = async ({ conversationId, ...updates }) => {
+  const { data } = await api.patch(`chat/conversations/${conversationId}`, updates);
+  return data?.data ?? data;
+};

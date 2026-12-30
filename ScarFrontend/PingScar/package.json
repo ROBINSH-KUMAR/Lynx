@@ -10,10 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@livekit/components-react": "^2.9.26",
+    "@livekit/components-styles": "^1.2.0",
     "@reduxjs/toolkit": "^2.16.0",
     "@tailwindcss/vite": "^4.3.5",
     "axios": "^1.22.0",
     "highlight.js": "^11.13.0",
+    "livekit-client": "^2.26.3",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

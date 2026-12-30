@@ -85,11 +85,27 @@ export default function VoiceAssistantOrb({
 
       const glowRadius = radius * (1.25 + energy * 0.5);
       const glow = context.createRadialGradient(centerX, centerY, radius * 0.06, centerX, centerY, glowRadius);
-      glow.addColorStop(0, `rgba(60, 190, 255, ${0.12 + energy * 0.24})`);
-      glow.addColorStop(0.48, `rgba(80, 100, 255, ${0.085 + energy * 0.1})`);
-      glow.addColorStop(1, "rgba(20, 30, 90, 0)");
+      glow.addColorStop(0, `rgba(232, 190, 104, ${0.12 + energy * 0.22})`);
+      glow.addColorStop(0.48, `rgba(255, 245, 218, ${0.055 + energy * 0.07})`);
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
       context.fillStyle = glow;
       context.fillRect(0, 0, width, height);
+
+      const core = context.createRadialGradient(
+        centerX - radius * 0.2,
+        centerY - radius * 0.25,
+        radius * 0.04,
+        centerX,
+        centerY,
+        radius * 1.05,
+      );
+      core.addColorStop(0, "rgba(28, 27, 25, 0.68)");
+      core.addColorStop(0.62, "rgba(10, 10, 11, 0.56)");
+      core.addColorStop(1, "rgba(0, 0, 0, 0.02)");
+      context.beginPath();
+      context.fillStyle = core;
+      context.arc(centerX, centerY, radius * 1.05, 0, Math.PI * 2);
+      context.fill();
 
       const rotation = time * 0.42;
       const projected = points.map((point) => {
@@ -119,12 +135,17 @@ export default function VoiceAssistantOrb({
         const depth = (point.z + 1) / 2;
         const flicker = 0.72 + 0.28 * Math.sin(time * 3 + point.seed * 20);
         const alpha = (0.22 + depth * 0.68) * flicker;
-        const hue = 185 + point.seed * 65;
+        const isGold = point.seed < 0.68;
+        const hue = isGold ? 43 : 45;
         const pointRadius = 0.55 + depth * 1.25 + point.seed * 0.35;
         context.beginPath();
-        context.fillStyle = `hsla(${hue}, 95%, ${68 + depth * 12}%, ${alpha})`;
+        context.fillStyle = isGold
+          ? `hsla(${hue}, 82%, ${66 + depth * 14}%, ${alpha})`
+          : `hsla(${hue}, 18%, ${84 + depth * 10}%, ${alpha})`;
         context.shadowBlur = depth > 0.62 ? 7 : 0;
-        context.shadowColor = `hsla(${hue}, 100%, 70%, ${alpha})`;
+        context.shadowColor = isGold
+          ? `hsla(${hue}, 96%, 70%, ${alpha})`
+          : `rgba(255, 250, 235, ${alpha})`;
         context.arc(point.x, point.y, pointRadius, 0, Math.PI * 2);
         context.fill();
       }
@@ -138,7 +159,7 @@ export default function VoiceAssistantOrb({
       window.cancelAnimationFrame(frameId);
       observer.disconnect();
     };
-  }, []);
+  }, [levelRef]);
 
   const label = STATUS_LABELS[status] ?? STATUS_LABELS.idle;
 

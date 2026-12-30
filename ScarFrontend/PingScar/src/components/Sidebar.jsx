@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { getCurrentUser, logoutUser } from "../service/auth.service.js";
 import { createConversation, getConversation } from "../service/conversation.js";
 import { setUserData, clearUser, setLoading } from "../redux/slice/userSlice.js";
-import { setConversation, addConversation, setSelectedConversation } from "../redux/slice/conversationsSlice.js";
+import { setConversation, addConversation, clearSelectedConversation, setSelectedConversation } from "../redux/slice/conversationsSlice.js";
 
 // logo, embedded so it cannot fail to load
 export const WOLF_LOGO =
@@ -95,11 +95,11 @@ const ChatRow = memo(function ChatRow({ chat, active, menuOpen, onSelect, onMenu
   const title = getTitle(chat);
   const highlighted = active || menuOpen;
   return (
-    <li className={`group flex items-center rounded-lg hover:bg-white/10 ${highlighted ? "bg-[#655174]/40" : ""}`}>
+    <li className={`group flex items-center rounded-xl border ${highlighted ? "border-white/[0.08] bg-white/[0.075] shadow-[inset_2px_0_0_rgba(231,226,239,0.42)]" : "border-transparent hover:bg-white/[0.045]"}`}>
       <button type="button" onClick={() => onSelect(getId(chat))} title={title} aria-current={active ? "page" : undefined}
-        className={`min-w-0 flex-1 truncate rounded-lg px-2.5 py-2 text-left text-sm ${focusRing}`}>{title}</button>
+        className={`min-w-0 flex-1 truncate rounded-xl px-3 py-2.5 text-left text-[13px] leading-5 ${active ? "font-medium text-white" : "text-gray-300"} ${focusRing}`}>{title}</button>
       <button type="button" onClick={(e) => onMenu(e, chat)} aria-label={`Options for ${title}`} aria-haspopup="menu"
-        className={`mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-gray-500 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 ${focusRing} ${highlighted ? "opacity-100" : "[@media(hover:hover)]:opacity-0"}`}>
+        className={`mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-white/[0.07] hover:text-white focus-visible:opacity-100 group-hover:opacity-100 ${focusRing} ${highlighted ? "opacity-100" : "[@media(hover:hover)]:opacity-0"}`}>
         <Icon name="dots" className="h-4 w-4" />
       </button>
     </li>
@@ -127,10 +127,10 @@ const RecentChats = memo(function RecentChats({ activeId, rail, onSelect, onDele
 
   return (
     <>
-      <nav aria-label="Recent chats" className={`mt-4 min-h-0 flex-1 overflow-y-auto px-2 ${rail ? "invisible" : ""}`}>
-        <h2 className="px-2.5 pb-1 text-xs font-medium text-gray-500">Recent chats</h2>
+      <nav aria-label="Recent chats" className={`mt-5 min-h-0 flex-1 overflow-y-auto px-2 ${rail ? "invisible" : ""}`}>
+        <h2 className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-gray-500">Recent chats</h2>
         {!list.length && <p className="px-2.5 py-2 text-sm text-gray-500">Start a new chat and it will show up here.</p>}
-        <ul className="space-y-0.5 pb-2">
+        <ul className="space-y-1 pb-2">
           {list.map((chat) => (
             <ChatRow key={getId(chat)} chat={chat} active={getId(chat) === activeId}
               menuOpen={!!menu && getId(menu.chat) === getId(chat)} onSelect={onSelect} onMenu={openMenu} />
@@ -251,7 +251,11 @@ export default function Sidebar({
         const conversations = Array.isArray(items) ? items : [];
         dispatch(setConversation(conversations));
 
-        if (!selectedConversationRef.current && conversations.length > 0) {
+        const selectedConversationExists = conversations.some(
+          (chat) => getId(chat) === selectedConversationRef.current
+        );
+
+        if (!selectedConversationExists) {
           let savedId = null;
           try { savedId = window.localStorage.getItem("selected-conversation-id"); } catch { /* storage unavailable */ }
           const preferred = conversations.find((chat) => getId(chat) === savedId) ?? conversations[0];
@@ -259,6 +263,11 @@ export default function Sidebar({
           if (id) {
             selectedConversationRef.current = id;
             dispatch(setSelectedConversation(id));
+            try { window.localStorage.setItem("selected-conversation-id", id); } catch { /* storage unavailable */ }
+          } else {
+            selectedConversationRef.current = null;
+            dispatch(clearSelectedConversation());
+            try { window.localStorage.removeItem("selected-conversation-id"); } catch { /* storage unavailable */ }
           }
         }
       } catch (error) {
@@ -324,8 +333,8 @@ export default function Sidebar({
       {mobileOpen && <div onClick={() => setMobileOpen(false)} className="fixed inset-0 z-[60] bg-black/60 md:hidden" />}
 
       <aside aria-label="Sidebar" onClick={(e) => { if (rail && !e.target.closest("button, dialog")) toggle(); }}
-        className={`fixed inset-y-0 left-0 z-[61] flex h-dvh w-72 max-w-[85vw] shrink-0 flex-col border-r border-white/[0.06] bg-[#191b21] text-[#ececf1] transition-[width,transform,visibility] duration-200 motion-reduce:transition-none md:sticky md:top-0 md:translate-x-0 ${mobileOpen ? "translate-x-0" : "max-md:invisible max-md:-translate-x-full"} ${rail ? "md:w-14 md:cursor-e-resize" : "md:w-64"}`}>
-        <div className={`flex items-center p-2 ${rail ? "justify-center" : "justify-between"}`}>
+        className={`fixed inset-y-0 left-0 z-[61] flex h-dvh w-72 max-w-[85vw] shrink-0 flex-col border-r border-white/[0.075] bg-[linear-gradient(180deg,#1b1c22_0%,#15161b_100%)] text-[#ececf1] shadow-[8px_0_24px_rgba(0,0,0,0.16)] transition-[width,transform,visibility] duration-200 motion-reduce:transition-none md:sticky md:top-0 md:translate-x-0 ${mobileOpen ? "translate-x-0" : "max-md:invisible max-md:-translate-x-full"} ${rail ? "md:w-14 md:cursor-e-resize" : "md:w-64"}`}>
+        <div className={`flex items-center p-3 ${rail ? "justify-center" : "justify-between"}`}>
           {!rail && (
             <div className="flex min-w-0 items-center gap-2 pl-1">
               <Logo />
@@ -344,9 +353,9 @@ export default function Sidebar({
           </button>
         </div>
 
-        <div className="px-2">
+        <div className="px-2.5">
           <button type="button" onClick={newChat} aria-label="New chat" title="New chat"
-            className={`flex h-10 w-full items-center gap-3 rounded-lg px-2.5 text-sm font-medium text-gray-200 hover:bg-white/10 ${focusRing}`}>
+            className={`flex h-10 w-full items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 text-sm font-medium text-gray-100 transition-colors hover:border-white/[0.12] hover:bg-white/[0.065] ${focusRing}`}>
             <Icon name="newChat" />
             <span className={rail ? "hidden" : ""}>New chat</span>
           </button>

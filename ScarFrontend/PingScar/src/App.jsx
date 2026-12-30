@@ -6,8 +6,8 @@ import { useDispatch, useSelector } from "react-redux";
 import { getCurrentUser } from "./service/auth.service";
 import { setUserData, clearUser } from "./redux/slice/userSlice";
 import { addMessage, setMessage } from "./redux/slice/messageSlice.js";
-import { addConversation, setSelectedConversation } from "./redux/slice/conversationsSlice.js";
-import { createConversation, getMessage } from "./service/conversation.js";
+import { addConversation, clearSelectedConversation, setSelectedConversation, updateConversationTitle } from "./redux/slice/conversationsSlice.js";
+import { createConversation, getMessage, UpdateConversation } from "./service/conversation.js";
 import { sendMessage as sendAgentMessage } from "./service/agent.service.js";
 
 import Sidebar from "./components/Sidebar";
@@ -32,6 +32,7 @@ function App() {
   const [artifactsCollapsed, setArtifactsCollapsed] = useState(false);
   const [mobileArtifactsOpen, setMobileArtifactsOpen] = useState(false);
   const selectedConversationId = useSelector((state) => state.conversation.selectedConversationId);
+  const conversations = useSelector((state) => state.conversation.conversations);
   const messages = useSelector((state) => state.messages.messages);
   const messageRequestRef = useRef(0);
   const creatingConversationRef = useRef(null);
@@ -61,6 +62,10 @@ function App() {
         if (requestId === messageRequestRef.current) {
           console.error("Unable to load conversation messages:", error);
           dispatch(setMessage([]));
+          if (error.response?.status === 404) {
+            dispatch(clearSelectedConversation());
+            try { window.localStorage.removeItem("selected-conversation-id"); } catch { /* storage unavailable */ }
+          }
         }
       });
   }, [dispatch, selectedConversationId]);
@@ -68,6 +73,7 @@ function App() {
   const sendMessage = async (text) => {
     if (!text.trim()) return;
     let conversationId = selectedConversationId;
+    let createdForThisPrompt = false;
     if (!conversationId) {
       if (!creatingConversationRef.current) {
         creatingConversationRef.current = createConversation();
@@ -77,6 +83,7 @@ function App() {
         const created = response?.data?.conversation ?? response?.data ?? response?.conversation ?? response;
         conversationId = created?._id ?? created?.id ?? created?.conversationId;
         if (!conversationId) throw new Error("Create conversation returned no id.");
+        createdForThisPrompt = true;
         dispatch(addConversation(created));
         dispatch(setSelectedConversation(conversationId));
         try { window.localStorage.setItem("selected-conversation-id", conversationId); } catch { /* storage unavailable */ }
@@ -84,9 +91,15 @@ function App() {
         creatingConversationRef.current = null;
       }
     }
+    const conversation = conversations.find((item) =>
+      (item._id ?? item.id ?? item.conversationId) === conversationId
+    );
+    const currentTitle = conversation?.title?.trim().toLowerCase();
+    const generateTitle = createdForThisPrompt || !currentTitle || ["new chat", "new conversation"].includes(currentTitle);
     const response = await sendAgentMessage({
       prompt: text.trim(),
       conversationId,
+      generateTitle,
     });
     const userMessage = response?.userMessage;
     const assistantMessage = response?.assistantMessage;
@@ -103,6 +116,13 @@ function App() {
       id: assistantMessage.id ?? assistantMessage._id,
       text: assistantMessage.text ?? assistantMessage.content ?? "",
     }));
+    if (generateTitle && typeof response?.suggestedTitle === "string" && response.suggestedTitle.trim()) {
+      const title = response.suggestedTitle.trim();
+      dispatch(updateConversationTitle({ conversationId, title }));
+      UpdateConversation({ conversationId, title }).catch((error) => {
+        console.error("Unable to save suggested conversation title:", error);
+      });
+    }
   };
 
   useEffect(() => {

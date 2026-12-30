@@ -162,6 +162,10 @@ export const getMessages = asyncHandler(async (req, res) => {
   const { conversationId } = validation.data;
   const userId = req.headers["x-user-id"];
 
+  if (!userId) {
+    throw new ApiError(401, "Unauthorized request");
+  }
+
   // 2. Verify conversation ownership
   const conversation = await Conversations.findOne({
     _id: conversationId,

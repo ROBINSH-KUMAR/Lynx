@@ -1,24 +1,123 @@
-import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LiveKitRoom, RoomAudioRenderer, StartAudio, useRoomContext } from "@livekit/components-react";
+import { ParticipantKind, RoomEvent } from "livekit-client";
+import { LoaderCircle, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import VoiceAssistantOrb from "./VoiceAssistantOrb.jsx";
+import { getLiveKitToken } from "../service/voice.service.js";
 
-const SYSTEM_CHECK_END_SECONDS = 2.4;
+const STATUS_TEXT = {
+  idle: "Ready when you are",
+  thinking: "Connecting to Lynx…",
+  listening: "Listening · speak naturally",
+  speaking: "Lynx is speaking",
+};
+
+function ConnectedVoiceRoom({ onConnected, onDisconnected, onError, onStatus, onEndCall, status, isMuted, setIsMuted }) {
+  const room = useRoomContext();
+  const micStartRef = useRef(false);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const handleConnected = async () => {
+      if (micStartRef.current) return;
+      micStartRef.current = true;
+      try {
+        await room.localParticipant.setMicrophoneEnabled(true);
+        if (!cancelled) {
+          setReady(true);
+          onConnected();
+        }
+      } catch (error) {
+        micStartRef.current = false;
+        if (!cancelled) onError(error);
+      }
+    };
+    const updateSpeakers = (speakers) => {
+      const agentSpeaking = speakers.some((participant) =>
+        participant !== room.localParticipant && participant.isSpeaking
+      );
+      onStatus(agentSpeaking ? "speaking" : "listening");
+    };
+    const handleDisconnected = () => {
+      setReady(false);
+      onDisconnected();
+    };
+    const handleParticipantDisconnected = (participant) => {
+      if (participant.kind === ParticipantKind.AGENT) onEndCall();
+    };
+
+    room.on(RoomEvent.Connected, handleConnected);
+    room.on(RoomEvent.ActiveSpeakersChanged, updateSpeakers);
+    room.on(RoomEvent.Disconnected, handleDisconnected);
+    room.on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected);
+    if (room.state === "connected") void handleConnected();
+    return () => {
+      cancelled = true;
+      room.off(RoomEvent.Connected, handleConnected);
+      room.off(RoomEvent.ActiveSpeakersChanged, updateSpeakers);
+      room.off(RoomEvent.Disconnected, handleDisconnected);
+      room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected);
+    };
+  }, [room, onConnected, onDisconnected, onError, onStatus, onEndCall]);
+
+  const toggleMicrophone = async () => {
+    try {
+      const nextMuted = room.localParticipant.isMicrophoneEnabled;
+      await room.localParticipant.setMicrophoneEnabled(!nextMuted);
+      setIsMuted(nextMuted);
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  return (
+    <>
+      <RoomAudioRenderer />
+      {ready && (
+        <section className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-[#10131b]/75 px-2.5 py-2 shadow-2xl shadow-black/30 backdrop-blur-xl">
+          <StartAudio
+            label="Enable speaker"
+            className="rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm text-white transition hover:bg-white/15"
+          />
+          <button
+            type="button"
+            onClick={toggleMicrophone}
+            aria-label={isMuted ? "Unmute microphone" : "Mute microphone"}
+            title={isMuted ? "Unmute microphone" : "Mute microphone"}
+            className={`grid h-11 w-11 place-items-center rounded-full border border-white/10 transition ${isMuted ? "bg-amber-400/15 text-amber-100" : "bg-white/5 text-white hover:bg-white/10"}`}
+          >
+            {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+          <button
+            type="button"
+            onClick={onEndCall}
+            aria-label="End voice call"
+            title="End call"
+            className="grid h-14 w-14 place-items-center rounded-full bg-red-500 text-white transition hover:bg-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200/70"
+          >
+            <PhoneOff size={21} />
+          </button>
+        </section>
+      )}
+      {!ready && status === "thinking" && (
+        <div className="absolute bottom-8 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-[#10131b]/85 px-4 py-2.5 text-sm text-white/80 shadow-xl backdrop-blur-xl">
+          <LoaderCircle size={16} className="animate-spin" />
+          Connecting microphone…
+        </div>
+      )}
+    </>
+  );
+}
 
 export default function VoiceAssistantPreview({ overlay = false, onClose }) {
-  const videoRef = useRef(null);
-  const audioContextRef = useRef(null);
-  const analyserRef = useRef(null);
-  const gainRef = useRef(null);
-  const frameRef = useRef(null);
-  const levelRef = useRef(0);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const navigate = useNavigate();
+  const [credentials, setCredentials] = useState(null);
   const [status, setStatus] = useState("idle");
-
-  useEffect(() => () => {
-    if (frameRef.current) window.cancelAnimationFrame(frameRef.current);
-    videoRef.current?.pause();
-    audioContextRef.current?.close();
-  }, []);
+  const [isMuted, setIsMuted] = useState(false);
+  const [error, setError] = useState("");
+  const autoStarted = useRef(false);
 
   useEffect(() => {
     if (!overlay) return undefined;
@@ -29,116 +128,51 @@ export default function VoiceAssistantPreview({ overlay = false, onClose }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [overlay, onClose]);
 
-  const startLevelTracking = () => {
-    const analyser = analyserRef.current;
-    if (!analyser) return;
-
-    const bins = new Uint8Array(analyser.frequencyBinCount);
-    let previousBass = 0;
-    let bassFloor = 0.06;
-    let beatPulse = 0;
-    let beatTarget = 0;
-    let lastBeatTime = -Infinity;
-    let smoothedLevel = 0;
-    let lastFrameTime = 0;
-    let introMuted = null;
-    const track = (now) => {
-      const elapsed = lastFrameTime ? Math.min(now - lastFrameTime, 80) : 16;
-      lastFrameTime = now;
-      const video = videoRef.current;
-      const shouldMuteIntro = video && video.currentTime < SYSTEM_CHECK_END_SECONDS;
-      if (gainRef.current && shouldMuteIntro !== introMuted) {
-        const audioContext = audioContextRef.current;
-        gainRef.current.gain.cancelScheduledValues(audioContext.currentTime);
-        gainRef.current.gain.setTargetAtTime(shouldMuteIntro ? 0 : 1, audioContext.currentTime, 0.045);
-        introMuted = shouldMuteIntro;
-      }
-
-      analyser.getByteFrequencyData(bins);
-      let total = 0;
-      for (const value of bins) total += value;
-      const target = total / bins.length / 255;
-      const bassCount = Math.min(6, bins.length);
-      let bassTotal = 0;
-      for (let index = 0; index < bassCount; index += 1) bassTotal += bins[index];
-      const bass = bassTotal / bassCount / 255;
-
-      if (
-        now - lastBeatTime > 180 &&
-        bass > 0.075 &&
-        bass > bassFloor * 1.28 &&
-        bass - previousBass > 0.025
-      ) {
-        beatTarget = Math.min(1, 0.48 + bass * 0.9);
-        lastBeatTime = now;
-      }
-      beatTarget *= Math.exp(-elapsed / 430);
-      beatPulse += (beatTarget - beatPulse) * (1 - Math.exp(-elapsed / 75));
-      bassFloor += (bass - bassFloor) * 0.025;
-      previousBass = bass;
-      const levelSmoothing = 1 - Math.exp(-elapsed / 190);
-      smoothedLevel += (target - smoothedLevel) * levelSmoothing;
-      const desiredLevel = Math.min(1, Math.max(smoothedLevel * 1.3, beatPulse * 0.78));
-      const motionSmoothing = 1 - Math.exp(-elapsed / 180);
-      levelRef.current += (desiredLevel - levelRef.current) * motionSmoothing;
-      frameRef.current = window.requestAnimationFrame(track);
-    };
-    frameRef.current = window.requestAnimationFrame(track);
-  };
-
-  const togglePlayback = async () => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (!video.paused) {
-      video.pause();
-      if (frameRef.current) window.cancelAnimationFrame(frameRef.current);
-      levelRef.current = 0;
-      setIsPlaying(false);
-      setStatus("idle");
-      return;
-    }
-
+  const connect = useCallback(async () => {
+    if (credentials || status === "thinking") return;
+    setError("");
+    setStatus("thinking");
     try {
-      if (!audioContextRef.current) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContextClass) throw new Error("Web Audio is not supported in this browser.");
-        const audioContext = new AudioContextClass();
-        const source = audioContext.createMediaElementSource(video);
-        const gain = audioContext.createGain();
-        const analyser = audioContext.createAnalyser();
-        analyser.fftSize = 256;
-        gain.gain.value = video.currentTime < SYSTEM_CHECK_END_SECONDS ? 0 : 1;
-        source.connect(gain);
-        gain.connect(analyser);
-        analyser.connect(audioContext.destination);
-        audioContextRef.current = audioContext;
-        gainRef.current = gain;
-        analyserRef.current = analyser;
-      }
-
-      await audioContextRef.current.resume();
-      if (video.ended) video.currentTime = 0;
-      if (gainRef.current) {
-        gainRef.current.gain.value = video.currentTime < SYSTEM_CHECK_END_SECONDS ? 0 : 1;
-      }
-      await video.play();
-      setIsPlaying(true);
-      setStatus("speaking");
-      startLevelTracking();
-    } catch (error) {
-      console.error("Unable to play the voice preview:", error);
-      setIsPlaying(false);
+      const { serverUrl, token } = await getLiveKitToken();
+      if (!serverUrl || !token) throw new Error("LiveKit did not return a connection token.");
+      setCredentials({ serverUrl, token });
+    } catch (connectionError) {
       setStatus("idle");
+      setError(connectionError?.response?.data?.message || connectionError?.message || "Unable to connect to Lynx voice.");
+      console.error("Unable to connect to the LiveKit voice assistant:", connectionError);
     }
+  }, [credentials, status]);
+
+  useEffect(() => {
+    if (autoStarted.current) return;
+    autoStarted.current = true;
+    void connect();
+  }, [connect]);
+
+  const handleConnected = useCallback(() => {
+    setIsMuted(false);
+    setStatus("listening");
+  }, []);
+  const handleDisconnected = useCallback(() => {
+    setCredentials(null);
+    setIsMuted(false);
+    setStatus("idle");
+  }, []);
+  const handleRoomError = useCallback((connectionError) => {
+    setError(connectionError?.message || "LiveKit audio connection failed.");
+    setCredentials(null);
+    setStatus("idle");
+    console.error("LiveKit room error:", connectionError);
+  }, []);
+  const close = () => {
+    setCredentials(null);
+    setIsMuted(false);
+    setStatus("idle");
+    if (overlay) onClose?.();
+    else navigate("/");
   };
 
-  const handleEnded = () => {
-    if (frameRef.current) window.cancelAnimationFrame(frameRef.current);
-    levelRef.current = 0;
-    setIsPlaying(false);
-    setStatus("idle");
-  };
+  const isReady = status === "listening" || status === "speaking";
 
   return (
     <main
@@ -147,38 +181,56 @@ export default function VoiceAssistantPreview({ overlay = false, onClose }) {
       aria-label={overlay ? "Lynx voice assistant" : undefined}
       className={`${overlay ? "fixed inset-0 z-[100] bg-transparent" : "relative min-h-screen bg-[#030811]"} grid place-items-center overflow-hidden`}
     >
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_48%,rgba(19,73,116,0.28),transparent_48%),radial-gradient(ellipse_at_50%_55%,rgba(50,35,101,0.16),transparent_65%)]" />
-      <video
-        ref={videoRef}
-        src="/voice-assistant-reference.mp4"
-        preload="auto"
-        onEnded={handleEnded}
-        className="hidden"
-      />
-      <button
-        type="button"
-        onClick={togglePlayback}
-        aria-label={isPlaying ? "Pause voice assistant audio" : "Play voice assistant audio"}
-        className="absolute left-1/2 top-[46%] z-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/60"
-      >
-        <VoiceAssistantOrb
-          status={status}
-          levelRef={levelRef}
-          size="min(136vw, 124vh, 1400px)"
-          showStatus={false}
-          className="pointer-events-none"
-        />
-      </button>
-      {overlay && (
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close voice assistant"
-          className="absolute right-4 top-4 z-20 rounded-full border border-white/15 bg-black/35 p-2.5 text-white/75 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/60"
+      {credentials && (
+        <LiveKitRoom
+          serverUrl={credentials.serverUrl}
+          token={credentials.token}
+          connect
+          audio={false}
+          video={false}
+          options={{ adaptiveStream: true, dynacast: true }}
+          onError={handleRoomError}
+          onMediaDeviceFailure={(failure, kind) => handleRoomError(new Error(`${kind || "Audio"} device error${failure ? `: ${failure}` : "."}`))}
+          className="contents"
         >
-          <X size={20} />
-        </button>
+          <ConnectedVoiceRoom
+            onConnected={handleConnected}
+            onDisconnected={handleDisconnected}
+            onError={handleRoomError}
+            onStatus={setStatus}
+            onEndCall={close}
+            status={status}
+            isMuted={isMuted}
+            setIsMuted={setIsMuted}
+          />
+        </LiveKitRoom>
       )}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-transparent" />
+
+      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+        <VoiceAssistantOrb status={status} size="min(88vw, 56vh, 620px)" showStatus={false} />
+      </div>
+
+      <section
+        className="absolute left-1/2 z-10 flex w-[min(92vw,34rem)] -translate-x-1/2 flex-col items-center gap-3 text-center"
+        style={{ top: "calc(50% + min(18vh, 28vw, 190px))" }}
+      >
+        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-[#10131b]/60 px-3 py-1.5 text-xs text-white/75 backdrop-blur-lg">
+          <span className={`h-1.5 w-1.5 rounded-full ${isReady ? "bg-emerald-300 shadow-[0_0_10px_rgba(110,231,183,0.75)]" : status === "thinking" ? "animate-pulse bg-sky-300" : "bg-white/35"}`} />
+          {status === "speaking" ? "Lynx is speaking" : STATUS_TEXT[status]}
+        </div>
+        {error && <p role="alert" className="max-w-full rounded-xl border border-red-300/10 bg-red-950/30 px-3 py-2 text-sm text-red-200">{error}</p>}
+        {!credentials && status === "idle" && (
+          <button
+            type="button"
+            onClick={connect}
+            className="mt-1 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          >
+            <Phone size={15} />
+            {error ? "Try connecting again" : "Connect to Lynx"}
+          </button>
+        )}
+      </section>
     </main>
   );
 }

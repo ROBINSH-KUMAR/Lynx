@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { getCurrentUser, logoutUser } from "../service/auth.service.js";
 import { createConversation, getConversation } from "../service/conversation.js";
 import { setUserData, clearUser, setLoading } from "../redux/slice/userSlice.js";
-import { setConversation, addConversation } from "../redux/slice/conversationsSlice.js";
+import { setConversation, addConversation, setSelectedConversation } from "../redux/slice/conversationsSlice.js";
 
 // logo, embedded so it cannot fail to load
 export const WOLF_LOGO =
@@ -202,6 +202,8 @@ export default function Sidebar({
 }) {
   const dispatch = useDispatch();
   const hasUser = useSelector((state) => !!state.user?.user);
+  const selectedConversationId = useSelector((state) => state.conversation?.selectedConversationId);
+  const selectedConversationRef = useRef(selectedConversationId);
   const isMobile = useSyncExternalStore(subscribe, () => window.matchMedia(mobileQuery).matches, () => false);
   const [collapsed, setCollapsed] = useState(() => {
     const saved = window.localStorage.getItem("sidebar-collapsed");
@@ -219,6 +221,10 @@ export default function Sidebar({
     setCollapsed(!collapsed);
     window.localStorage.setItem("sidebar-collapsed", String(!collapsed));
   };
+
+  useEffect(() => {
+    selectedConversationRef.current = selectedConversationId;
+  }, [selectedConversationId]);
 
   // Load user and chats in parallel, once; abort if unmounted
   useEffect(() => {
@@ -241,7 +247,20 @@ export default function Sidebar({
       try {
         const data = getData(await getConversation({ signal }));
         const items = Array.isArray(data) ? data : data?.conversations;
-        if (!signal.aborted) dispatch(setConversation(Array.isArray(items) ? items : []));
+        if (signal.aborted) return;
+        const conversations = Array.isArray(items) ? items : [];
+        dispatch(setConversation(conversations));
+
+        if (!selectedConversationRef.current && conversations.length > 0) {
+          let savedId = null;
+          try { savedId = window.localStorage.getItem("selected-conversation-id"); } catch { /* storage unavailable */ }
+          const preferred = conversations.find((chat) => getId(chat) === savedId) ?? conversations[0];
+          const id = getId(preferred);
+          if (id) {
+            selectedConversationRef.current = id;
+            dispatch(setSelectedConversation(id));
+          }
+        }
       } catch (error) {
         if (!signal.aborted && !isAbort(error)) console.error("Unable to load conversations:", error);
       }
@@ -271,6 +290,8 @@ export default function Sidebar({
       const id = getId(created);
       if (!id) throw new Error("Create conversation returned no id.");
       dispatch(addConversation(created));
+      dispatch(setSelectedConversation(id));
+      try { window.localStorage.setItem("selected-conversation-id", id); } catch { /* storage unavailable */ }
       setLocalActive(id);
       onNewChat?.(created);
       onSelectChat?.(id);
@@ -281,7 +302,14 @@ export default function Sidebar({
     }
   };
 
-  const selectChat = useStable((id) => { setLocalActive(id); setMobileOpen(false); onSelectChat?.(id); });
+  const selectChat = useStable((id) => {
+    if (!id) return;
+    dispatch(setSelectedConversation(id));
+    try { window.localStorage.setItem("selected-conversation-id", id); } catch { /* storage unavailable */ }
+    setLocalActive(id);
+    setMobileOpen(false);
+    onSelectChat?.(id);
+  });
   const deleteChat = useStable((id) => onDeleteChat?.(id));
   const afterLogout = useStable(() => onLogout?.());
 
@@ -324,7 +352,7 @@ export default function Sidebar({
           </button>
         </div>
 
-        <RecentChats activeId={activeChatId ?? localActive} rail={rail} onSelect={selectChat} onDelete={deleteChat} />
+        <RecentChats activeId={selectedConversationId ?? activeChatId ?? localActive} rail={rail} onSelect={selectChat} onDelete={deleteChat} />
         <Profile brandName={brandName} rail={rail} onLogout={afterLogout} />
       </aside>
     </>

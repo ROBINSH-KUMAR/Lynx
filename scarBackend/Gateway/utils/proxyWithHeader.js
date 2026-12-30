@@ -10,6 +10,7 @@ export const proxyWithHeader = (serviceUrl, options = {}) => {
         "x-user-id",
         "x-user-email",
         "x-user-name",
+        "x-user-fullname",
         "x-user-avatar",
         "x-session-id",
       ];

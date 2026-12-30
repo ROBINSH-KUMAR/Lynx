@@ -54,6 +54,7 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
   delete req.headers["x-user-id"];
   delete req.headers["x-user-email"];
   delete req.headers["x-user-name"];
+  delete req.headers["x-user-fullname"];
   delete req.headers["x-user-avatar"];
   delete req.headers["x-session-id"];
 
@@ -61,6 +62,7 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
   req.headers["x-user-id"] = req.user._id;
   req.headers["x-user-email"] = req.user.email;
   req.headers["x-user-name"] = req.user.userName;
+  req.headers["x-user-fullname"] = req.user.fullName;
   req.headers["x-user-avatar"] = req.user.avatar;
   req.headers["x-session-id"] = req.auth.sid;
 

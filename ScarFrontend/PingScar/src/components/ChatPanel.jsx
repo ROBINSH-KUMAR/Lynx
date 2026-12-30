@@ -1,6 +1,10 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Children, memo, useCallback, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeHighlight from "rehype-highlight";
+import "highlight.js/styles/github-dark-dimmed.css";
 import {
-  PanelLeft, PanelRight, Phone, Video, Bot, User, Plus, Paperclip, Mic,
+  PanelLeft, PanelRight, Phone, Video, Bot, Plus, Paperclip, Mic,
   Send, X, MoreHorizontal, Pencil, Copy, Check, Trash2, MousePointer2,
   Sparkles, Code2, FileText, Image as ImageIcon, Presentation, Search,
 } from "lucide-react";
@@ -15,7 +19,6 @@ const tools = [
   { name: "PPT", icon: Presentation, description: "Create presentations" },
   { name: "Search", icon: Search, description: "Search the web" },
 ];
-
 const getMessageTime = (message) => {
   const date = message.createdAt || message.timestamp || message.sentAt;
   if (!date) return "";
@@ -63,23 +66,40 @@ function Thinking() {
   );
 }
 
-const Avatar = memo(function Avatar({ src, name, size = "w-9 h-9", onPreview }) {
+function CodeBlock({ children }) {
+  const [copied, setCopied] = useState(false);
+  const code = Children.toArray(children).map((child) => {
+    if (typeof child === "string") return child;
+    return typeof child?.props?.children === "string" ? child.props.children : "";
+  }).join("");
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch (error) {
+      console.error("Unable to copy code:", error);
+    }
+  };
+
   return (
-    <button type="button" title={`View ${name}'s profile`}
-      onClick={(event) => { event.stopPropagation(); onPreview?.({ src, name }); }}
-      className={`${size} shrink-0 rounded-full overflow-hidden flex items-center justify-center bg-[#393440] border border-white/10`}>
-      {src ? <img src={src} alt={name} className="w-full h-full object-cover" />
-        : <User size={19} className="text-gray-300" />}
-    </button>
+    <div className="relative my-3 max-w-full">
+      <button type="button" onClick={copyCode} aria-label={copied ? "Code copied" : "Copy code"}
+        className="absolute right-2 top-2 z-10 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-gray-400 hover:bg-white/10 hover:text-gray-100">
+        {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : "Copy"}
+      </button>
+      <pre className="max-w-full overflow-x-auto rounded-md bg-[#17171d] px-3 pb-3 pt-10 text-sm leading-relaxed">{children}</pre>
+    </div>
   );
-});
+}
 
 // A message row only renders again when its own data or relevant UI state changes.
 const MessageRow = memo(function MessageRow({
-  message, ownMessage, assistantMessage, selected, editing, avatar, displayName,
+  message, ownMessage, selected, editing,
   editingText, onEditingTextChange, onCancelEdit, onSaveEdit,
   onContextMenu, onTouchStart, onTouchEnd, onTouchMove, onRowClick,
-  onAvatarPreview, onOpenMenu,
+  onOpenMenu,
 }) {
   return (
     <div
@@ -90,11 +110,8 @@ const MessageRow = memo(function MessageRow({
       onTouchMove={onTouchMove}
       onClick={() => onRowClick(message.id)}
     >
-      {/* AI replies have no avatar; other participants still do */}
-      {!ownMessage && !assistantMessage && <div className="pt-1"><Avatar src={avatar} name={displayName} size="w-8 h-8" onPreview={onAvatarPreview} /></div>}
-
       <div className={`min-w-0 flex flex-col ${ownMessage ? "max-w-[88%] sm:max-w-[78%] md:max-w-[75%] items-end" : "w-full max-w-full items-start"}`}>
-        <div className={`relative max-w-full text-[15px] leading-[1.75] break-words whitespace-pre-wrap ${ownMessage ? "rounded-3xl rounded-br-lg bg-[#34323a] px-4 py-3 text-gray-100" : "w-full text-[#ececf1]"} ${selected ? "ring-2 ring-purple-400 rounded-xl" : ""}`}>
+        <div className={`relative min-w-0 max-w-full text-[15px] leading-[1.75] break-words ${ownMessage ? "rounded-3xl rounded-br-lg bg-[#34323a] px-4 py-3 text-gray-100 whitespace-pre-wrap" : "w-full text-[#ececf1]"} ${selected ? "ring-2 ring-purple-400 rounded-xl" : ""}`}>
           {editing ? (
             <div className="min-w-0 w-[min(260px,65vw)]">
               <textarea value={editingText} onChange={(event) => onEditingTextChange(event.target.value)} autoFocus rows={3} className="w-full resize-y bg-black/20 rounded-lg p-2 text-white outline-none border border-white/10" />
@@ -102,6 +119,38 @@ const MessageRow = memo(function MessageRow({
                 <button type="button" onClick={onCancelEdit} className="text-xs text-gray-300 hover:text-white">Cancel</button>
                 <button type="button" onClick={() => onSaveEdit(message.id)} className="text-xs bg-white/15 px-3 py-1 rounded-lg hover:bg-white/25">Save</button>
               </div>
+            </div>
+          ) : isAssistantMessage(message.role) ? (
+            <div className="max-w-full break-words font-sans text-base leading-7 text-gray-100 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                rehypePlugins={[rehypeHighlight]}
+                components={{
+                  h1: ({ children }) => <h1 className="mt-5 mb-2 text-2xl font-bold tracking-tight text-gray-100">{children}</h1>,
+                  h2: ({ children }) => <h2 className="mt-4 mb-2 text-xl font-semibold text-gray-100">{children}</h2>,
+                  h3: ({ children }) => <h3 className="mt-3 mb-1 text-lg font-semibold text-gray-200">{children}</h3>,
+                  p: ({ children }) => <p className="my-2">{children}</p>,
+                  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-6 marker:text-gray-400">{children}</ul>,
+                  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-6 marker:text-gray-400">{children}</ol>,
+                  li: ({ children }) => <li className="pl-1">{children}</li>,
+                  input: () => null,
+                  blockquote: ({ children }) => <blockquote className="my-3 border-l-2 border-gray-500 pl-4 text-gray-300">{children}</blockquote>,
+                  a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" className="text-gray-200 underline decoration-gray-500 underline-offset-2 hover:text-white">{children}</a>,
+                  hr: () => <hr className="my-4 border-white/15" />,
+                  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+                  code: ({ className, children }) => className
+                    ? <code className={`${className} font-mono text-sm text-gray-200`} style={{ background: "transparent", padding: 0 }}>{children}</code>
+                    : <code className="rounded bg-white/[0.08] px-1 py-0.5 font-mono text-[0.9em] text-gray-100">{children}</code>,
+                  table: ({ children }) => <div className="my-3 max-w-full overflow-x-auto"><table className="w-full border-collapse text-left text-[15px] leading-6">{children}</table></div>,
+                  thead: ({ children }) => <thead className="bg-[#655174]/10 text-gray-200">{children}</thead>,
+                  th: ({ children }) => <th className="border-b border-white/20 px-3 py-2 text-[15px] font-medium leading-6">{children}</th>,
+                  td: ({ children }) => <td className="border-b border-white/[0.08] px-3 py-2 align-top">{children}</td>,
+                  img: ({ src, alt }) => <img src={src} alt={alt || ""} loading="lazy" className="my-3 h-auto max-h-[32rem] max-w-full rounded-xl object-contain" />,
+                }}
+              >
+                {(message.text || "").replace(/([\d#*])\uFE0F?\u20E3/g, "$1")}
+              </ReactMarkdown>
+              {message.edited && <span className="text-[10px] opacity-60 ml-2">edited</span>}
             </div>
           ) : <>{message.text}{message.edited && <span className="text-[10px] opacity-60 ml-2">edited</span>}</>}
           {message.tool && message.tool !== "Auto" && <div className="mt-2 text-[10px] opacity-60">{message.tool}</div>}
@@ -118,7 +167,6 @@ const MessageRow = memo(function MessageRow({
         </div>
       </div>
 
-      {ownMessage && <div className="pt-1"><Avatar src={avatar} name={displayName} size="w-8 h-8" onPreview={onAvatarPreview} /></div>}
     </div>
   );
 });
@@ -129,13 +177,13 @@ function ChatPanel({
   currentUser = { name: "Nicky", avatar: "" }, mode = "assistant",
 }) {
   const [input, setInput] = useState("");
+  const [pendingMessage, setPendingMessage] = useState(null);
   const [selectedTool, setSelectedTool] = useState("Auto");
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState(null);
   const [editingMessageId, setEditingMessageId] = useState(null);
   const [editingText, setEditingText] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
-  const [previewAvatar, setPreviewAvatar] = useState(null);
   const [isListening, setIsListening] = useState(false);
   const selectionMode = selectedIds.length > 0;
   const [files, setFiles] = useState([]);
@@ -145,6 +193,7 @@ function ChatPanel({
   const [sentAt, setSentAt] = useState(null); // message count when last sent
   const replied = sentAt !== null && messages.slice(sentAt).some((m) => isAssistantMessage(m.role) && m.text);
   const waiting = mode !== "messaging" && (isLoading ?? (sentAt !== null && !replied));
+  const welcomeName = currentUser.fullName?.trim().split(/\s+/)[0] || currentUser.name;
 
   // A chat is new until the user has sent something
   const isNewChat = mode !== "messaging" && !waiting && !messages.some((m) => isOwnMessage(m.role));
@@ -193,20 +242,33 @@ function ChatPanel({
     textarea.style.overflowY = height > 180 ? "auto" : "hidden";
   }, [input]);
 
-  const handleSend = () => {
+  const sendInFlightRef = useRef(false);
+  const handleSend = async () => {
+    if (sendInFlightRef.current) return;
     const text = input.trim();
     if (!text && files.length === 0) return;
+    sendInFlightRef.current = true;
     setSentAt(messages.length);
-    const result = onSend?.(text, selectedTool, files);
-    setFiles([]);
-    // If onSend returns a promise, stop waiting when it settles, even on failure
-    if (result?.then) {
-      Promise.resolve(result)
-        .catch((error) => console.error("Unable to send:", error))
-        .finally(() => setSentAt(null));
+    if (text) {
+      setPendingMessage({
+        id: `pending-${Date.now()}`,
+        role: "user",
+        text,
+        createdAt: new Date().toISOString(),
+      });
     }
     setInput("");
+    setFiles([]);
     setToolMenuOpen(false);
+    try {
+      await onSend?.(text, selectedTool, files);
+    } catch (error) {
+      console.error("Unable to send:", error);
+    } finally {
+      setPendingMessage(null);
+      sendInFlightRef.current = false;
+      setSentAt(null);
+    }
   };
 
   const handleKeyDown = (event) => {
@@ -342,7 +404,7 @@ function ChatPanel({
 
   return (
     <div className="relative flex flex-col flex-1 min-w-0 h-full overflow-hidden bg-transparent text-white">
-      <header className="relative z-30 shrink-0 h-12 flex items-center justify-between px-3 sm:px-5 md:px-7 border-b border-white/[0.06]">
+      <header className="relative z-30 shrink-0 h-12 flex items-center justify-between bg-transparent px-3 backdrop-blur-md sm:px-5 md:px-7 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-[#191b21]/35 after:via-[#191b21]/12 after:to-transparent">
         <div className="flex items-center gap-3 min-w-0">
           <button type="button" onClick={onOpenSidebar} className="md:hidden p-2 rounded-xl hover:bg-white/10 transition" aria-label="Open sidebar"><PanelLeft size={21} /></button>
           <img src={WOLF_LOGO} alt="" className="h-7 w-7 shrink-0 object-contain md:hidden" />
@@ -374,7 +436,7 @@ function ChatPanel({
           {isNewChat && (
             <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
               <img src={WOLF_LOGO} alt="" className="h-20 w-20 object-contain opacity-30" />
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{getGreeting()}, {currentUser.name}</h1>
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{getGreeting()}, {welcomeName}</h1>
               <div className="flex flex-wrap justify-center gap-2">
                 {suggestions.map(({ label, tool, icon: SuggestionIcon }) => (
                   <button key={label} type="button" onClick={() => { setSelectedTool(tool); textareaRef.current?.focus(); }}
@@ -385,21 +447,17 @@ function ChatPanel({
               </div>
             </div>
           )}
-          {(isNewChat ? [] : messages).map((message) => {
+          {(isNewChat ? [] : [...messages, ...(pendingMessage ? [pendingMessage] : [])]).map((message) => {
             if (waiting && isAssistantMessage(message.role) && !message.text) return null;
             const own = isOwnMessage(message.role);
-            const assistant = isAssistantMessage(message.role);
             const editing = editingMessageId === message.id;
             return (
               <MessageRow
                 key={message.id}
                 message={message}
                 ownMessage={own}
-                assistantMessage={assistant}
                 selected={selectedIds.includes(message.id)}
                 editing={editing}
-                avatar={own ? currentUser.avatar : message.avatar || ""}
-                displayName={own ? currentUser.name : assistant ? agentName : message.name || "Participant"}
                 editingText={editing ? editingText : ""}
                 onEditingTextChange={changeEditingText}
                 onCancelEdit={cancelEdit}
@@ -409,7 +467,6 @@ function ChatPanel({
                 onTouchEnd={stopLongPress}
                 onTouchMove={stopLongPress}
                 onRowClick={handleRowClick}
-                onAvatarPreview={setPreviewAvatar}
                 onOpenMenu={openButtonMenu}
               />
             );
@@ -431,7 +488,7 @@ function ChatPanel({
         </>
       )}
 
-      <footer className="relative z-40 shrink-0 w-full px-3 sm:px-5 md:px-8 pt-2 pb-2 bg-gradient-to-t from-[#191b21] via-[#191b21]/95 to-transparent">
+      <footer className="relative z-40 shrink-0 w-full px-3 sm:px-5 md:px-8 pt-2 pb-4 bg-gradient-to-t from-[#191b21] via-[#191b21]/95 to-transparent">
         <div className="max-w-2xl mx-auto w-full">
           {files.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
@@ -498,18 +555,6 @@ function ChatPanel({
         </div>
       </footer>
 
-      {previewAvatar && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-5" onClick={() => setPreviewAvatar(null)}>
-          <button type="button" className="absolute top-5 right-5 p-2 rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Close avatar preview"><X size={22} /></button>
-          <div className="flex flex-col items-center gap-4" onClick={(event) => event.stopPropagation()}>
-            <div className="w-56 h-56 sm:w-72 sm:h-72 rounded-full overflow-hidden border-4 border-white/10 bg-[#393440] flex items-center justify-center shadow-2xl">
-              {previewAvatar.src ? <img src={previewAvatar.src} alt={previewAvatar.name} className="w-full h-full object-cover" />
-                : <User size={100} className="text-gray-300" />}
-            </div>
-            <h3 className="text-lg font-semibold text-white">{previewAvatar.name}</h3>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

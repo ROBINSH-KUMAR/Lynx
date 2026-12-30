@@ -8,6 +8,7 @@ const { default: connectDB } = await import("./config/db.js");
 const { default: router } = await import("./router/agent.router.js");
 
 const app = express();
+app.use(express.json({ limit: "16kb" }));
 
 app.get("/", (req, res) => {
   res.send("Agent service is running");

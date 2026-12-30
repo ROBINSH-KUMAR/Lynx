@@ -59,7 +59,13 @@ app.use(
     },
   }),
 );
-app.use("/api/v1/agent", verifyJWT,proxyWithHeader(process.env.AGENT_SERVICE_URL))
+app.use(
+  "/api/v1/agent",
+  verifyJWT,
+  proxyWithHeader(process.env.AGENT_SERVICE_URL, {
+    proxyReqPathResolver: (req) => `/api/v1/agent${req.url}`,
+  }),
+);
 app.get("/", (req, res) => {
   res.send("Gateway is running");
 });

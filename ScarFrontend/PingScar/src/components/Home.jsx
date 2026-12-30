@@ -1,38 +1,31 @@
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
 
 import Sidebar from "../components/Sidebar";
 import ChatPanel from "../components/ChatPanel";
 import ArtifactsPanel from "../components/ArtifactsPanel";
 
-const initialMessages = [
-  {
-    id: 1,
-    role: "user",
-    text: "What is the current time in India?",
-    createdAt: new Date(Date.now() - 120000).toISOString(),
-  },
-  {
-    id: 2,
-    role: "assistant",
-    text: "India follows Indian Standard Time (IST), which is UTC+5:30.",
-    createdAt: new Date(Date.now() - 110000).toISOString(),
-  },
-  {
-    id: 3,
-    role: "user",
-    text: "Show me some trending men's clothing collections.",
-    createdAt: new Date(Date.now() - 60000).toISOString(),
-  },
-  {
-    id: 4,
-    role: "assistant",
-    text: "Here are some popular men's clothing categories: casual wear, streetwear, formal outfits, and seasonal collections.",
-    createdAt: new Date().toISOString(),
-  },
-];
+import {
+  addMessage,
+  setMessage,
+} from "../redux/slice/messageSlice";
+
+import {
+  addConversation,
+  setSelectedConversation,
+} from "../redux/slice/conversationsSlice";
+import { createConversation, saveMessage as saveMessageRequest } from "../service/conversation.js";
 
 function Home() {
+  const dispatch = useDispatch();
+
+  // Get messages from Redux
+  const messages = useSelector(
+    (state) => state.messages.messages
+  );
+  const useSelectedConversationId = useSelector((state) => state.conversation.selectedConversationId);
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -40,21 +33,46 @@ function Home() {
   const [mobileArtifactsOpen, setMobileArtifactsOpen] = useState(false);
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [messages, setMessages] = useState(initialMessages);
+  const creatingConversationRef = useRef(null);
 
-  const sendMessage = (text, tool = "Auto") => {
+  // Send a new message to Redux
+  const sendMessage = async (text) => {
     if (!text.trim()) return;
+    let conversationId = useSelectedConversationId;
+    if (!conversationId) {
+      if (!creatingConversationRef.current) {
+        creatingConversationRef.current = createConversation();
+      }
+      try {
+        const response = await creatingConversationRef.current;
+        const created = response?.data?.conversation ?? response?.data ?? response?.conversation ?? response;
+        conversationId = created?._id ?? created?.id ?? created?.conversationId;
+        if (!conversationId) throw new Error("Create conversation returned no id.");
+        dispatch(addConversation(created));
+        dispatch(setSelectedConversation(conversationId));
+        try { window.localStorage.setItem("selected-conversation-id", conversationId); } catch { /* storage unavailable */ }
+      } finally {
+        creatingConversationRef.current = null;
+      }
+    }
+    const response = await saveMessageRequest({ conversationId, role: "user", content: text.trim() });
+    const savedMessage = response?.data ?? response?.message ?? response;
+    dispatch(addMessage({ ...savedMessage, id: savedMessage.id ?? savedMessage._id, text: savedMessage.text ?? savedMessage.content ?? text.trim() }));
+  };
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        role: "user",
-        text: text.trim(),
-        tool,
-        createdAt: new Date().toISOString(),
-      },
-    ]);
+  // Keep ChatPanel's existing edit/delete functionality working
+  const updateMessages = (updater) => {
+    const updatedMessages =
+      typeof updater === "function"
+        ? updater(messages)
+        : updater;
+
+    dispatch(setMessage(updatedMessages));
+  };
+
+  // When user selects a conversation from Sidebar
+  const handleSelectChat = (conversationId) => {
+    dispatch(setSelectedConversation(conversationId));
   };
 
   return (
@@ -69,6 +87,7 @@ function Home() {
             isLoggedIn={isLoggedIn}
             setIsLoggedIn={setIsLoggedIn}
             mode="assistant"
+            onSelectChat={handleSelectChat}
           />
         </div>
 
@@ -88,6 +107,7 @@ function Home() {
                 isLoggedIn={isLoggedIn}
                 setIsLoggedIn={setIsLoggedIn}
                 mode="assistant"
+                onSelectChat={handleSelectChat}
               />
             </div>
           </>
@@ -95,8 +115,9 @@ function Home() {
 
         {/* CHAT */}
         <ChatPanel
+          mode="messaging"
           messages={messages}
-          setMessages={setMessages}
+          setMessages={updateMessages}
           onSend={sendMessage}
           onOpenSidebar={() => setMobileSidebarOpen(true)}
           onOpenArtifacts={() => setMobileArtifactsOpen(true)}

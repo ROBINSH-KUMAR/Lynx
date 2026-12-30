@@ -2,13 +2,13 @@ import mongoose from "mongoose";
 
 const messageSchema = new mongoose.Schema(
   {
-    ConversationId: {
+    conversationId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Conversations",
     },
     role: {
       type: String,
-      enum: ["user", "assistent"],
+      enum: ["user", "assistant"],
     },
     content: String,
   },

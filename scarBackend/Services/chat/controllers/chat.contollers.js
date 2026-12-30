@@ -83,13 +83,45 @@ export const getConversation = asyncHandler(async (req, res) => {
     ),
   );
 });
+// export const saveMessage = asyncHandler(async (req, res) => {
+//   const validation = messageSchema.safeParse(req.body);
+
+//   if (!validation.success) {
+//     throw new ApiError(400, "Invalid request body", validation.error.issues);
+//   }
+// const { conversationId, role, content } = validation.data;
+//   const message = await Messages.create({
+//     conversationId,
+//     role,
+//     content,
+//   });
+
+//   const cacheKey = `messages:${conversationId}`;
+
+//   const exists = await redisClient.exists(cacheKey);
+
+//   if (exists) {
+//     await redisClient.rPush(cacheKey, JSON.stringify(message));
+//     await redisClient.expire(cacheKey, 30);
+//   }
+
+//   return res
+//     .status(201)
+//     .json(new ApiResponse(201, message, "Message saved successfully"));
+// });
+
 export const saveMessage = asyncHandler(async (req, res) => {
   const validation = messageSchema.safeParse(req.body);
-
   if (!validation.success) {
     throw new ApiError(400, "Invalid request body", validation.error.issues);
   }
-const { conversationId, role, content } = validation.data;
+  const { conversationId, role, content } = validation.data;
+  const userId = req.headers["x-user-id"];
+  if (!userId) throw new ApiError(401, "Unauthorized request");
+
+  const conversation = await Conversations.findOne({ _id: conversationId, userId });
+  if (!conversation) throw new ApiError(404, "Conversation not found");
+
   const message = await Messages.create({
     conversationId,
     role,
@@ -98,11 +130,16 @@ const { conversationId, role, content } = validation.data;
 
   const cacheKey = `messages:${conversationId}`;
 
-  const exists = await redisClient.exists(cacheKey);
+  try {
+    const exists = await redisClient.exists(`${cacheKey}:initialized`);
 
-  if (exists) {
-    await redisClient.rPush(cacheKey, JSON.stringify(message));
-    await redisClient.expire(cacheKey, 30);
+    if (exists) {
+      await redisClient.rpush(cacheKey, JSON.stringify(message.toObject()));
+      await redisClient.expire(cacheKey, 30);
+      await redisClient.expire(`${cacheKey}:initialized`, 30);
+    }
+  } catch (error) {
+    console.error("Redis write failed:", error);
   }
 
   return res
@@ -141,7 +178,7 @@ export const getMessages = asyncHandler(async (req, res) => {
   try {
     const [initialized, cachedMessages] = await Promise.all([
       redisClient.exists(`${cacheKey}:initialized`),
-      redisClient.lRange(cacheKey, 0, -1),
+      redisClient.lrange(cacheKey, 0, -1),
     ]);
 
     if (initialized) {
@@ -167,7 +204,7 @@ export const getMessages = asyncHandler(async (req, res) => {
 
     if (messages.length > 0) {
       messages.forEach((message) => {
-        pipeline.rPush(cacheKey, JSON.stringify(message));
+        pipeline.rpush(cacheKey, JSON.stringify(message.toObject()));
       });
     }
 

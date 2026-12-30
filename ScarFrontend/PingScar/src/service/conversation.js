@@ -19,3 +19,13 @@ export const createConversation = async () => {
     throw error;
   }
 };
+
+export const getMessage = async (conversationId) => {
+  const { data } = await api.get(`chat/conversations/${conversationId}/messages`);
+  return data;
+};
+
+export const saveMessage = async (message) => {
+  const { data } = await api.post("chat/messages", message);
+  return data;
+};
